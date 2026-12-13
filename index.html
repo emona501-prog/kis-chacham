@@ -159,8 +159,9 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '3.7';
+const VERSION = '3.8';
 const WHATSNEW = [
+  'לחיצה על הכנסות, הוצאות או קבועות שעוד ירדו במסך הבית פותחת פירוט מלא',
   'קובץ גיבוי או קובץ נתונים מתוקן אפשר לטעון גם דרך כפתור הייבוא',
   'כרטיס דביט (חיוב מיידי, כמו כאל): כל חיוב בבנק מותאם לפירוט – בלי כפילויות ובלי לפספס חיובים שאין עליהם פירוט',
   'קובץ נתונים מתוקן: מעדכן את התנועות ושומר את השאלון, ההלוואות, המעשרות והתנועות הידניות',
@@ -1471,6 +1472,42 @@ const ICON = {
   prev: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>',
   next: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>'
 };
+// פירוט בלחיצה על הכנסות / הוצאות / קבועות שעוד ירדו
+function statDetail(kind, key){
+  const b = budgetFor(key), st = b.st, r = cycleRange(key), cdm = cardDetailMonths();
+  const txs = K.tx.filter(t => cycleOf(t.d) === key);
+  const line = (name, val, extra, attr) => `<div class="row" ${attr || ''} style="${attr ? 'cursor:pointer' : ''}"><div class="tx2">${esc(name)}${extra ? `<small>${extra}</small>` : ''}</div><b>${money(val)}</b>${attr ? '<span style="color:#9aa8b6;margin-inline-start:6px">›</span>' : ''}</div>`;
+  let title = '', body = '';
+  if (kind === 'out'){
+    title = `הוצאות · ${r.label}`;
+    const cats = Object.entries(st.byCat).sort((a, b) => b[1] - a[1]), tot = cats.reduce((a, c) => a + c[1], 0) || 1;
+    body = cats.map(([c, v]) => { const n = txs.filter(t => t.cat === c && (isSpend(t, cdm) || t.amt > 0 && t.src !== 'bank')).length;
+      return `<div class="row" data-dc="${c}" style="cursor:pointer;display:block"><div style="display:flex;justify-content:space-between;align-items:center"><span style="font-weight:600">${esc(CATMAP[c] ? CATMAP[c].name : c)} <small style="color:#8a97a6;font-weight:400">· ${n} תנועות</small></span><b>${money(v)} ›</b></div>
+        <div style="height:6px;background:#eef2f6;border-radius:4px;margin-top:6px"><i style="display:block;height:100%;width:${Math.max(2, v / tot * 100)}%;background:${CATMAP[c] ? CATMAP[c].color : '#999'};border-radius:4px"></i></div></div>`; }).join('') || '<p style="color:#8a97a6">אין הוצאות בחודש הזה</p>';
+    body += `<div class="kv" style="margin-top:10px;font-weight:700"><span>סה"כ</span><span class="neg">${money(st.spend)}</span></div>`;
+  } else if (kind === 'inc'){
+    title = `הכנסות · ${r.label}`;
+    const got = txs.filter(t => t.amt > 0 && (t.src === 'bank' || t.manual) && !['save','cardpay','internal','partner'].includes(t.cat)).sort((a, b) => b.amt - a.amt);
+    body = '<h4 style="margin:4px 0 6px">נכנסו בפועל</h4>' + (got.map(t => line(t.desc, t.amt, `${fmtD(t.d)} · ${CATMAP[t.cat] ? CATMAP[t.cat].name : ''}`, `data-dt="${t.id}"`)).join('') || '<p style="color:#8a97a6">עוד לא נכנסו הכנסות החודש</p>');
+    body += `<div class="kv" style="font-weight:700"><span>סה"כ נכנס</span><span class="pos">${money(st.inc)}</span></div>`;
+    const exp = K.fixed.filter(f => f.type === 'in');
+    if (exp.length){
+      body += '<h4 style="margin:14px 0 6px">הכנסות קבועות שהוגדרו</h4>' + exp.map(f => { const inn = f.match && got.some(t => fmatch(t.desc, f.match)); return line(f.name, +f.amount, inn ? 'נכנסה החודש' : (b.isNow ? 'עוד לא נכנסה' : 'לא זוהתה')); }).join('');
+      body += `<div class="kv"><span>סה"כ צפוי לפי הקבועות</span><span>${money(b.fx.inc)}</span></div>`;
+    }
+    if (b.fx.inc > st.inc) body += `<small style="color:#6a7a8c;display:block;margin-top:8px">במסך הבית מוצג הגבוה מבין השניים (${money(b.income)}) – כדי לתכנן לפי מה שאמור להיכנס עד סוף החודש.</small>`;
+  } else {
+    title = 'קבועות שעוד ירדו החודש';
+    const left = K.fixed.filter(f => f.type === 'out' && !txs.some(t => t.amt < 0 && fmatch(t.desc, f.match)));
+    body = left.map(f => line(f.name, +f.amount, `${CATMAP[f.cat] ? CATMAP[f.cat].name : ''}${f.var ? ' · משתנה (ממוצע)' : ''}${f.day ? ' · בערך ב־' + f.day : ''}`)).join('') || '<p style="color:#8a97a6">כל הקבועות כבר ירדו החודש</p>';
+    body += `<div class="kv" style="font-weight:700"><span>סה"כ</span><span>${money(b.fixedLeft)}</span></div>`;
+  }
+  modal(`<div class="sb"><h3>${title}</h3>${body}</div><div class="sf"><div class="btns">${kind !== 'fix' ? `<button class="btn" id="sdAll">לכל התנועות</button>` : ''}<button class="btn p" data-close>סגירה</button></div></div>`, ov => {
+    ov.querySelectorAll('[data-dc]').forEach(d => d.onclick = () => { closeModal(); txFilter = {cat: d.dataset.dc, key, q: '', src: ''}; show('tx'); });
+    ov.querySelectorAll('[data-dt]').forEach(d => d.onclick = () => { closeModal(); editTx(d.dataset.dt); });
+    const a = ov.querySelector('#sdAll'); if (a) a.onclick = () => { closeModal(); txFilter = {cat: '', key, q: '', src: ''}; show('tx'); };
+  });
+}
 function budgetFor(key){
   const st = monthStats(key), fx = fixedTotals();
   const isNow = key === nowKey();
@@ -1546,9 +1583,9 @@ function renderHome(){
       ${b.income ? `<div class="bar"><i style="width:${Math.max(3, pct)}%;${pct >= 100 ? 'background:#ff8a80' : ''}"></i></div><div class="sm" style="margin-top:6px;font-size:12.5px">הוצאת ${money(st.spend)} · חיסכון מתוכנן ${money(b.save)}</div>` : '<div class="sm" style="margin-top:8px;font-size:13px">הגדירו הכנסות קבועות כדי לחשב כמה נשאר</div>'}
     </div>
     <div class="trio">
-      <div><small>הכנסות</small><b class="pos">${money(b.income)}</b></div>
-      <div><small>הוצאות</small><b class="neg">${money(st.spend)}</b></div>
-      <div><small>${b.isNow ? 'קבועות שעוד ירדו' : 'נטו'}</small><b>${b.isNow ? money(b.fixedLeft) : money(st.net)}</b></div>
+      <div data-stat="inc" style="cursor:pointer"><small>הכנסות ›</small><b class="pos">${money(b.income)}</b></div>
+      <div data-stat="out" style="cursor:pointer"><small>הוצאות ›</small><b class="neg">${money(st.spend)}</b></div>
+      <div ${b.isNow ? 'data-stat="fix" style="cursor:pointer"' : ''}><small>${b.isNow ? 'קבועות שעוד ירדו ›' : 'נטו'}</small><b>${b.isNow ? money(b.fixedLeft) : money(st.net)}</b></div>
     </div>
     ${!allAccts().some(a => a.balance != null) ? `<button class="btn" id="quHome" style="width:100%;margin-bottom:12px">עדכון יתרה מהיר מצילום מסך</button>` : ''}
     ${acctsHomeHtml()}
@@ -1588,6 +1625,7 @@ function bindHome(el){
   el.querySelectorAll('[data-card]').forEach(r => r.onclick = () => editCard(r.dataset.card));
   el.querySelectorAll('[data-acct]').forEach(r => r.onclick = () => editAcct(r.dataset.acct));
   el.querySelectorAll('[data-cat]').forEach(r => r.onclick = () => { txFilter = {cat: r.dataset.cat, key: curKey, q: ''}; show('tx'); });
+  el.querySelectorAll('[data-stat]').forEach(d => d.onclick = () => statDetail(d.dataset.stat, curKey));
   el.querySelectorAll('[data-go]').forEach(r => r.onclick = () => r.dataset.go === 'imp' ? openImport() : r.dataset.go === 'wz' ? openWizard() : show('ins'));
 }
 
