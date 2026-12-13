@@ -161,8 +161,9 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '4.1';
+const VERSION = '4.2';
 const WHATSNEW = [
+  'מסך הבית מחשב גם לפי הבנק: יתרה, מסגרת, חיובי אשראי שעוד ירדו והכנסות שעוד ייכנסו – ומראה כמה באמת אפשר להוציא',
   'בשאלון: אפשר להוסיף כל הוצאה קבועה נוספת – עם שם, סכום וקטגוריה',
   'חץ חזרה בכל מסך – צעד אחד אחורה בדיוק למקום שהייתם בו (גם בכפתור החזרה של הטלפון)',
   'לחיצה על הכנסות, הוצאות או קבועות שעוד ירדו במסך הבית פותחת פירוט מלא',
@@ -1522,10 +1523,47 @@ function statDetail(kind, key){
     const a = ov.querySelector('#sdAll'); if (a) a.onclick = () => { closeModal(); txFilter = {cat: '', key, q: '', src: ''}; show('tx'); };
   });
 }
+// התמונה בבנק: כמה מקום יש עד המסגרת בסוף החודש – אחרי חיובי אשראי שעוד ירדו, הכנסות וקבועות שעוד יבואו
+function cashOutlook(key){
+  const accts = allAccts().filter(a => a.balance != null && a.balDate);
+  if (!accts.length || key !== nowKey()) return null;
+  const balDate = accts.map(a => a.balDate).sort()[0];
+  const bal = accts.reduce((s, a) => s + a.balance, 0), frame = accts.reduce((s, a) => s + (+a.frame || 0), 0);
+  const debitIss = new Set(K.tx.filter(t => t.src === 'bank' && /דביט|מיידי/.test(t.desc)).map(t => cardIssuer(t.desc)).filter(Boolean));
+  const back = d => ymd(new Date(new Date(d) - 864e5));
+  let cards = 0, manualBank = 0;
+  for (const t of K.tx){
+    if (t.src === 'bank'){ if (t.manual && t.d > balDate) manualBank += t.amt; continue; }
+    if (t.cat === 'internal') continue;
+    const late = t.chg ? t.chg > balDate : debitIss.has(t.src) ? t.d >= back(balDate) : (t.pend || t.manual ? t.d >= back(balDate) || t.pend : t.d > balDate);
+    if (late) cards += t.amt;
+  }
+  const txs = K.tx.filter(t => cycleOf(t.d) === key && t.amt > 0);
+  const gotIt = f => txs.some(t => fmatch(t.desc, f.match || mkey(f.name).split(' ')[0]));
+  const incList = K.fixed.filter(f => f.type === 'in' && !gotIt(f));
+  const bf = budgetFor(key), stInc = bf.st.inc;
+  // לא יותר ממה שחסר עד ההכנסה הצפויה של החודש (כדי לא לספור פעמיים הכנסה שכבר נכנסה בשם אחר)
+  const incToCome = Math.max(0, Math.min(incList.reduce((s, f) => s + (+f.amount || 0), 0), bf.expInc - stInc));
+  const fixLeft = bf.fixedLeft;
+  const end = bal + frame + manualBank + cards + incToCome - fixLeft;
+  return {bal, frame, balDate, cards, manualBank, incToCome, incList, fixLeft, now: bal + frame + manualBank + cards, end};
+}
+// ממוצע ההכנסות שנכנסו בפועל ב־3 החודשים המלאים האחרונים (בלי העברות/ביט חד־פעמיים)
+function incHistory(key){
+  const full = [...new Set(K.tx.filter(t => t.src === 'bank').map(t => cycleOf(t.d)))].filter(k => k < key).sort();
+  // חודש נחשב מלא רק אם יש תנועות בנק מתחילתו
+  const ok = full.filter(k => K.tx.some(t => t.src === 'bank' && cycleOf(t.d) === k && dayDiff(t.d, ymd(cycleRange(k).s)) <= 5)).slice(-3);
+  if (ok.length < 2) return null;
+  const sums = ok.map(k => K.tx.filter(t => cycleOf(t.d) === k && t.amt > 0 && (t.src === 'bank' || t.manual) && !['save','cardpay','internal','partner','transfer'].includes(t.cat)).reduce((a, t) => a + t.amt, 0));
+  return {avg: Math.round(sums.reduce((a, b) => a + b, 0) / sums.length), months: ok.length};
+}
 function budgetFor(key){
   const st = monthStats(key), fx = fixedTotals();
   const isNow = key === nowKey();
-  const income = Math.max(fx.inc, st.inc);
+  const ih = incHistory(key);
+  // אם ההכנסות הקבועות שהוגדרו גבוהות ממה שנכנס בפועל בחודשים האחרונים – מתכננים לפי מה שנכנס בפועל
+  const expInc = ih && fx.inc > ih.avg * 1.08 ? ih.avg : fx.inc, incCapped = expInc < fx.inc;
+  const income = Math.max(expInc, st.inc);
   const save = Math.round(income * (+K.goal.savePct || 0) / 100);
   // הוצאות קבועות שעוד לא ירדו = קבועות פחות מה שזוהה כקבוע
   const fixedLeft = Math.max(0, fx.out - st.fixedSpent);
@@ -1535,7 +1573,7 @@ function budgetFor(key){
   const left = income - save - fixedLeft - varSpent - instNext;
   const r = cycleRange(key), today = new Date(); today.setHours(0, 0, 0, 0);
   const daysLeft = isNow ? Math.max(1, Math.round((r.e - today) / 864e5) + 1) : 0;
-  return {st, fx, income, save, fixedLeft, varSpent, avail, left, daysLeft, r, isNow};
+  return {st, fx, income, expInc, incCapped, ih, save, fixedLeft, varSpent, avail, left, daysLeft, r, isNow};
 }
 function alertsFor(key){
   const out = [];
@@ -1586,18 +1624,20 @@ function renderHome(){
   const maxC = cats.length ? cats[0][1] : 1;
   const al = alertsFor(curKey);
   const room = K.acct.balance != null ? K.acct.balance + (+K.acct.frame || 0) : null;
+  const co = cashOutlook(curKey), bankLimits = co && co.end < b.left;
+  const L = bankLimits ? co.end : b.left;
   el.innerHTML = `
     <div class="mnav"><button id="mPrev">${ICON.prev}</button><b>${b.r.label}</b><button id="mNext"${curKey >= nowKey() ? ' disabled style="opacity:.35"' : ''}>${ICON.next}</button></div>
     ${b.isNow ? quickBox() : ''}
     <div class="hero">
-      <div class="lbl">${b.isNow ? (b.left >= 0 ? 'נשאר להוצאות החודש' : 'חריגה מהתקציב החודש') : (b.left >= 0 ? 'נשאר בסוף החודש' : 'גירעון בחודש הזה')}</div>
-      <div class="big${b.left < 0 ? ' neg' : ''}">${money(b.left)}</div>
-      <div class="sm">${b.isNow ? (b.left > 0 ? `כ־<b>${money(b.left / b.daysLeft)}</b> ליום · ${b.daysLeft} ימים עד סוף החודש` : 'כדאי לעצור הוצאות לא הכרחיות') : `הכנסות ${money(st.inc)} · הוצאות ${money(st.spend)}`}</div>
+      <div class="lbl">${b.isNow ? (L >= 0 ? 'אפשר עוד להוציא החודש' : bankLimits ? 'צפוי מעבר למסגרת בסוף החודש' : 'חריגה מהתקציב החודש') : (b.left >= 0 ? 'נשאר בסוף החודש' : 'גירעון בחודש הזה')}</div>
+      <div class="big${L < 0 ? ' neg' : ''}">${money(L)}</div>
+      <div class="sm">${b.isNow ? (L > 0 ? `כ־<b>${money(L / b.daysLeft)}</b> ליום · ${b.daysLeft} ימים עד סוף החודש` : bankLimits ? 'גם אחרי ההכנסות שעוד ייכנסו החודש – החשבון יהיה מעבר למסגרת. כדאי לעצור כל הוצאה שלא הכרחית.' : 'כדאי לעצור הוצאות לא הכרחיות') : `הכנסות ${money(st.inc)} · הוצאות ${money(st.spend)}`}</div>
       <div id="heroCalc" style="font-size:12.5px;opacity:.9;margin-top:4px;text-decoration:underline;cursor:pointer">איך זה מחושב?</div>
       ${b.income ? `<div class="bar"><i style="width:${Math.max(3, pct)}%;${pct >= 100 ? 'background:#ff8a80' : ''}"></i></div><div class="sm" style="margin-top:6px;font-size:12.5px">הוצאת ${money(st.spend)} · חיסכון מתוכנן ${money(b.save)}</div>` : '<div class="sm" style="margin-top:8px;font-size:13px">הגדירו הכנסות קבועות כדי לחשב כמה נשאר</div>'}
     </div>
     <div class="trio">
-      <div data-stat="inc" style="cursor:pointer"><small>הכנסות ›</small><b class="pos">${money(b.income)}</b></div>
+      <div data-stat="inc" style="cursor:pointer"><small>${b.isNow && b.expInc > st.inc ? 'נכנס עד עכשיו ›' : 'הכנסות ›'}</small><b class="pos">${money(b.isNow ? st.inc : b.income)}</b>${b.isNow && b.expInc > st.inc ? `<small style="display:block;margin-top:2px">צפוי: ${money(b.expInc)}</small>` : ''}</div>
       <div data-stat="out" style="cursor:pointer"><small>הוצאות ›</small><b class="neg">${money(st.spend)}</b></div>
       <div ${b.isNow ? 'data-stat="fix" style="cursor:pointer"' : ''}><small>${b.isNow ? 'קבועות שעוד ירדו ›' : 'נטו'}</small><b>${b.isNow ? money(b.fixedLeft) : money(st.net)}</b></div>
     </div>
@@ -1622,14 +1662,27 @@ function bindHome(el){
   const th = el.querySelector('#tzHist'); if (th) th.onclick = tzedakaHistory;
   el.querySelectorAll('[data-asg]').forEach(b => b.onclick = e => { e.stopPropagation(); const [c4, s] = b.dataset.asg.split('|'); assignCard(c4, s); });
   const sgc = el.querySelector('#sgCard'); if (sgc) sgc.onclick = () => suggestFixedModal();
-  const hc = el.querySelector('#heroCalc'); if (hc) hc.onclick = () => { const b = budgetFor(curKey), fx = fixedTotals();
-    modal(`<div class="sb"><h3>איך מחושב ${b.left >= 0 ? '"נשאר"' : '"חריגה"'}</h3>
-      <div class="kv"><span>הכנסות החודש ${b.st.inc >= fx.inc ? '(מה שנכנס בפועל)' : '(לפי ההכנסות הקבועות)'}</span><span class="pos">${money(b.income)}</span></div>
+  const hc = el.querySelector('#heroCalc'); if (hc) hc.onclick = () => { const b = budgetFor(curKey), fx = fixedTotals(), co = cashOutlook(curKey);
+    modal(`<div class="sb"><h3>איך זה מחושב</h3>
+      ${co ? `<h4 style="margin:4px 0 6px">1. מה קורה בבנק עד סוף החודש</h4>
+      <div class="kv"><span>יתרה בבנק (נכון ל־${fmtD(co.balDate)})</span><span class="${co.bal < 0 ? 'neg' : ''}">${money(co.bal)}</span></div>
+      <div class="kv"><span>ועוד מסגרת האשראי בחשבון</span><span>${money(co.frame)}</span></div>
+      ${co.cards ? `<div class="kv"><span>פחות חיובי אשראי שכבר הוצאתם ועוד לא ירדו מהבנק</span><span class="neg">${money(co.cards)}</span></div>` : ''}
+      ${co.manualBank ? `<div class="kv"><span>תנועות ידניות אחרי תאריך היתרה</span><span>${money(co.manualBank)}</span></div>` : ''}
+      <div class="kv" style="font-weight:700"><span>מקום עד המסגרת – עכשיו</span><span class="${co.now < 0 ? 'neg' : 'pos'}">${money(co.now)}</span></div>
+      <div class="kv"><span>ועוד הכנסות שעוד ייכנסו החודש${co.incList.length ? ` (${co.incList.map(f => esc(f.name)).join(', ')})` : ''}</span><span class="pos">${money(co.incToCome)}</span></div>
+      <div class="kv"><span>פחות הוצאות קבועות שעוד ירדו</span><span class="neg">${money(-co.fixLeft)}</span></div>
+      <div class="kv" style="border-top:2px solid #e3e9f0;margin-top:6px;padding-top:10px"><span><b>צפוי בסוף החודש</b></span><span class="${co.end < 0 ? 'neg' : 'pos'}"><b>${money(co.end)}</b></span></div>
+      <h4 style="margin:16px 0 6px">2. התקציב של החודש (נכנס מול יצא)</h4>` : ''}
+
+      <div class="kv"><span>הכנסות החודש ${b.st.inc >= b.expInc ? '(מה שנכנס בפועל)' : b.incCapped ? `(לפי הממוצע בפועל של ${b.ih.months} החודשים האחרונים)` : '(לפי ההכנסות הקבועות)'}</span><span class="pos">${money(b.income)}</span></div>
+      ${b.incCapped ? `<div class="tip" style="background:#fff6e5;border-color:#f0c36d">בשאלון הוגדרו הכנסות קבועות של <b>${money(fx.inc)}</b> בחודש, אבל בפועל נכנסו בממוצע <b>${money(b.ih.avg)}</b> (בלי העברות וביט). החישוב לפי מה שנכנס בפועל. כדאי לעדכן את ההכנסות בשאלון.</div>` : ''}
       <div class="kv"><span>פחות חיסכון מתוכנן (${K.goal.savePct}%)</span><span>${money(-b.save)}</span></div>
       <div class="kv"><span>פחות הוצאות שכבר יצאו</span><span class="neg">${money(-b.varSpent)}</span></div>
       <div class="kv"><span>פחות הוצאות קבועות שעוד ירדו החודש</span><span class="neg">${money(-b.fixedLeft)}</span></div>
-      <div class="kv" style="border-top:2px solid #e3e9f0;margin-top:6px;padding-top:10px"><span><b>${b.left >= 0 ? 'נשאר להוצאות' : 'חריגה'}</b></span><span class="${b.left < 0 ? 'neg' : 'pos'}">${money(b.left)}</span></div>
-      <p style="font-size:14px;color:#4a5a6c">זה <b>לא</b> היתרה בבנק – זה החשבון של החודש הזה בלבד: כמה נכנס מול כמה יצא. ${!K.prof.done || !K.fixed.length ? '<br><b>כדי שזה יהיה מדויק:</b> ממלאים את שאלון ההיכרות (הכנסות והוצאות קבועות).' : ''}</p></div>
+      <div class="kv" style="border-top:2px solid #e3e9f0;margin-top:6px;padding-top:10px"><span><b>${b.left >= 0 ? 'נשאר בתקציב' : 'חריגה מהתקציב'}</b></span><span class="${b.left < 0 ? 'neg' : 'pos'}">${money(b.left)}</span></div>
+      ${co ? `<div class="tip" style="margin-top:12px">במסך הבית מוצג <b>הנמוך מבין השניים</b> (${money(Math.min(co.end, b.left))}). גם אם החודש נכנס יותר ממה שיצא – אי אפשר להוציא כסף שהבנק לא מאפשר.</div>` : ''}
+      <p style="font-size:14px;color:#4a5a6c">${co ? '' : 'זה <b>לא</b> היתרה בבנק – זה החשבון של החודש הזה בלבד: כמה נכנס מול כמה יצא. כדי לחשב גם לפי הבנק – מעדכנים יתרה ומסגרת.'} ${!K.prof.done || !K.fixed.length ? '<br><b>כדי שזה יהיה מדויק:</b> ממלאים את שאלון ההיכרות (הכנסות והוצאות קבועות).' : ''}</p></div>
       <div class="sf"><div class="btns">${!K.prof.done ? '<button class="btn p" id="hcWz">לשאלון</button>' : ''}<button class="btn" data-close>סגירה</button></div></div>`, ov => { const w = ov.querySelector('#hcWz'); if (w) w.onclick = () => { closeModal(); setTimeout(openWizard, 150); }; }); };
   bindQuick(el);
   const qh = el.querySelector('#quHome'); if (qh) qh.onclick = quickUpdate;
