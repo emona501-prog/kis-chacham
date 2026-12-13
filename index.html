@@ -152,13 +152,15 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
   <button data-v="ins"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg>תובנות</button>
   <button data-v="set"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>הגדרות</button>
 </nav>
+<input type="file" id="quickIn" accept="image/*" multiple hidden>
 <input type="file" id="fileIn" accept=".xlsx,.xls,.csv,.pdf,image/*,application/pdf,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" multiple hidden>
 <div id="toast"></div>
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '1.6';
+const VERSION = '1.7';
 const WHATSNEW = [
+  'עדכון מהיר מצילום מסך: רק היתרה, או התנועות של השבוע האחרון',
   'הוספת תנועה ידנית – הפקדה, הכנסה או הוצאה במזומן, עם עדכון היתרה בבנק',
   'קריאת צילומי מסך מאפליקציות הבנק ומקס/כאל – כמה צילומים יחד, בלי כפילויות',
   'הלוואות ומשכנתא: מעלים מסמך או לוח סילוקין – והמערכת שואבת יתרה, תשלום חודשי, ריבית ומסלולים',
@@ -485,7 +487,8 @@ const AI_PROMPT = `זה מסמך כספי ישראלי: דף חשבון בנק, 
 העתק כל שורת תנועה, אחת אחת, בלי לדלג ובלי סיכומים ובלי שורות "סה"כ". frame = מסגרת האשראי בחשבון אם מופיעה. balance = היתרה האחרונה בדף.
 ייתכן שאלה צילומי מסך מאפליקציה או מאתר (של הבנק, מקס, כאל וכו'), כמה צילומים ברצף של אותו דף: חבר אותם לרשימה אחת, ותנועה שמופיעה בשני צילומים (בגלל גלילה) העתק פעם אחת בלבד.
 אם בצילום אין שנה בתאריך – השתמש בשנה האחרונה כך שהתאריך לא יהיה אחרי היום (${new Date().toLocaleDateString('he-IL')}). "היום"/"אתמול" – לפי התאריך של היום.
-אם הצילומים מגיעים ממקורות שונים (למשל בנק וכרטיס), סמן בכל שורה "source" משלה (bank/max/cal/isra/card). התעלם מכפתורים, פרסומות ותפריטים.`;
+אם הצילומים מגיעים ממקורות שונים (למשל בנק וכרטיס), סמן בכל שורה "source" משלה (bank/max/cal/isra/card). התעלם מכפתורים, פרסומות ותפריטים.
+אם בצילום רואים רק את יתרת החשבון (בלי רשימת תנועות) – החזר doc_type statement עם rows ריק, balance = היתרה (מינוס עם סימן -), frame אם מופיעה מסגרת, ו-balance_date = התאריך שמופיע או היום.`;
 async function filePart(file){
   let blob = file, mime = file.type || (/\.pdf$/i.test(file.name) ? 'application/pdf' : 'image/jpeg');
   // צילום גדול – מקטינים (בלי לפגוע בקריאות) כדי שיישלח מהר
@@ -553,6 +556,7 @@ function hashStr(s){ let h1 = 0xdeadbeef, h2 = 0x41c6ce57; for (let i = 0; i < s
 function openImport(){
   modal(`<div class="sb"><h3>ייבוא דף בנק או פירוט אשראי</h3>
     <div class="drop" id="dropBox"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#2f6fa3" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 18v-6M9 15l3 3 3-3"/></svg><b>בחירת קבצים</b>אקסל, CSV, PDF או צילומי מסך – בנק, מקס, כאל, משכנתא, הלוואות, תלוש<br><small>אפשר לבחור כמה קבצים יחד (למשל 3 חודשים)</small></div>
+    <button class="btn" id="quImp" style="width:100%;margin-top:10px">עדכון מהיר: צילום של היתרה או של התנועות האחרונות</button>
     <div class="tip" style="margin-top:12px"><b>איך מורידים את הקובץ:</b><br>
     <b>מקס:</b> באתר max.co.il ← פירוט עסקאות ← בחירת חודש ← "ייצוא לאקסל".<br>
     <b>כאל:</b> באתר cal-online.co.il ← פירוט עסקאות ← "ייצוא לאקסל".<br>
@@ -560,6 +564,17 @@ function openImport(){
     הכי מדויק מאקסל. PDF וצילומי מסך נקראים בעזרת בינה מלאכותית ${aiKey() ? '(מוגדר)' : '– צריך מפתח Gemini בהגדרות'}.</div></div>
     <div class="sf"><div class="btns"><button class="btn" data-close>סגירה</button></div></div>`, ov => {
     ov.querySelector('#dropBox').onclick = () => $('#fileIn').click();
+    ov.querySelector('#quImp').onclick = () => { closeModal(); setTimeout(quickUpdate, 150); };
+  });
+}
+$('#quickIn').onchange = e => { const files = [...e.target.files]; e.target.value = ''; if (files.length) processFiles(files); };
+function quickUpdate(){
+  if (!aiKey()){ toast('לקריאת צילומים צריך מפתח Gemini – בהגדרות'); }
+  modal(`<div class="sb"><h3>עדכון מהיר מצילום מסך</h3>
+    <p>פותחים את האפליקציה של הבנק (או של מקס/כאל), ומצלמים מסך של:</p>
+    <div class="tip"><b>היתרה בלבד</b> – מעדכן את מצב החשבון.<br><b>התנועות האחרונות</b> (למשל שבוע אחרון) – מוסיף רק את מה שחדש, בלי כפילויות, ומעדכן גם את היתרה אם היא מופיעה.</div></div>
+    <div class="sf"><div class="btns"><button class="btn" data-close>ביטול</button><button class="btn p" id="quGo" style="flex:2">בחירת צילום</button></div></div>`, ov => {
+    ov.querySelector('#quGo').onclick = () => { closeModal(); $('#quickIn').click(); };
   });
 }
 $('#fileIn').onchange = e => { const files = [...e.target.files]; e.target.value = ''; if (files.length) processFiles(files); };
@@ -582,9 +597,9 @@ async function processFiles(files){
       if (r.loan){ docs.push({file: f.name, loan: r.loan}); continue; }
       if (r.payslip){ docs.push({file: f.name, payslip: r.payslip}); continue; }
       if (r.frame) frame = r.frame;
-      if (r.balance != null) balInfo = {balance: +r.balance, balDate: r.balDate};
+      if (r.balance != null && isFinite(+parseNum(r.balance))) balInfo = {balance: +parseNum(r.balance), balDate: r.balDate || ymd(new Date())};
       for (const t of r.tables) res.push(Object.assign(t, {file: f._label || f.name}));
-      if (!r.tables.length) res.push({file: f._label || f.name, err: 'notable'});
+      if (!r.tables.length && r.balance == null) res.push({file: f._label || f.name, err: 'notable'});
     } catch(err){
       if (err.message === 'nokey') failedFiles.push(...u);
       res.push({file: u.length > 1 ? label : f.name, err: err.message === 'nokey' ? 'nokey' : err.message === 'xlsx' ? 'xlsx' : 'read'});
@@ -606,7 +621,7 @@ function reviewImport(res, frame, balInfo){
   const total = groups.reduce((s, g) => s + g.fresh.length, 0);
   const bankRows = groups.filter(g => g.t.src === 'bank').flatMap(g => g.tx).filter(x => x.bal != null).sort((a, b) => a.d < b.d ? -1 : 1);
   const lastBal = balInfo || (bankRows.length ? {balance: bankRows[bankRows.length - 1].bal, balDate: bankRows[bankRows.length - 1].d} : null);
-  const hasBank = groups.some(g => g.t.src === 'bank');
+  const hasBank = groups.some(g => g.t.src === 'bank') || !!balInfo;
   const html = groups.map((g, gi) => {
     const ds = g.tx.map(x => x.d).sort();
     const sum = (f) => g.fresh.filter(f).reduce((s, x) => s + x.amt, 0);
@@ -626,12 +641,13 @@ function reviewImport(res, frame, balInfo){
       <p style="font-size:14px;margin-top:0">אם יש מפתח בסל חכם: שם ← הגדרות ← מעתיקים את המפתח, ומדביקים כאן. אין מפתח? מקבלים בחינם תוך דקה באתר <b>aistudio.google.com/apikey</b> ← Create API key.</p>
       <div style="display:flex;gap:6px"><input class="in" id="riKey" placeholder="AIza..." style="direction:ltr;flex:1"><button class="btn" id="riPaste">הדבקה</button></div>
       <button class="btn p" id="riKeyGo" style="width:100%;margin-top:8px">שמירה וקריאת הקבצים</button></div>` : '');
-  modal(`<div class="sb"><h3>${total ? `נמצאו ${total} תנועות חדשות` : 'אין תנועות חדשות לייבוא'}</h3>
-    ${html || '<p>לא נמצאו קבצים מתאימים.</p>'}
+  modal(`<div class="sb"><h3>${total ? `נמצאו ${total} תנועות חדשות` : balInfo ? 'עדכון יתרה מהצילום' : 'אין תנועות חדשות לייבוא'}</h3>
+    ${!total && balInfo ? `<div class="hero" style="padding:14px;margin-bottom:6px"><div class="lbl">היתרה שזוהתה${balInfo.balDate ? ' · ' + fmtD(balInfo.balDate) : ''}</div><div class="big${balInfo.balance < 0 ? ' neg' : ''}" style="font-size:32px">${money(balInfo.balance)}</div>${K.acct.balance != null ? `<div class="sm">לפני: ${money(K.acct.balance)} · שינוי ${money(balInfo.balance - K.acct.balance, true)}</div>` : ''}</div>` : ''}
+    ${html || (balInfo ? '' : '<p>לא נמצאו קבצים מתאימים.</p>')}
     ${hasBank ? `<label class="f">יתרה בחשבון (לפי הדף)</label><input class="in" id="riBal" inputmode="decimal" style="direction:ltr" value="${lastBal ? lastBal.balance : ''}">
       <label class="f">מסגרת האשראי בחשבון (כמה מותר להיות במינוס)</label><input class="in" id="riFrame" inputmode="numeric" style="direction:ltr" placeholder="למשל 10000" value="${frame || K.acct.frame || ''}">` : ''}
     <p style="font-size:13.5px;color:#6a7a8c">כל תנועה קוטלגה לבד. אפשר לתקן קטגוריה במסך "תנועות" – והמערכת תזכור לפעם הבאה.</p></div>
-    <div class="sf"><div class="btns"><button class="btn" data-close>ביטול</button>${total ? '<button class="btn p" id="riGo" style="flex:2">ייבוא</button>' : ''}</div></div>`, ov => {
+    <div class="sf"><div class="btns"><button class="btn" data-close>ביטול</button>${total ? '<button class="btn p" id="riGo" style="flex:2">ייבוא</button>' : balInfo ? '<button class="btn p" id="riGo" style="flex:2">עדכון היתרה</button>' : ''}</div></div>`, ov => {
     ov.querySelectorAll('[data-src]').forEach(sel => sel.onchange = () => {
       const g = groups[+sel.dataset.src]; g.t.src = sel.value;
       closeModal(true); modalPushed = true; reviewImport(res.map(r => r === g.t ? g.t : r), frame, balInfo);
@@ -651,7 +667,7 @@ function reviewImport(res, frame, balInfo){
       const all = groups.flatMap(g => g.fresh);
       const repl = replaceManual(all);
       K.tx = K.tx.concat(all);
-      K.imports.push({id: impId, date: ymd(new Date()), files: groups.map(g => g.t.file).join(', '), n: all.length, src: [...new Set(groups.map(g => g.t.src))].join(',')});
+      if (all.length) K.imports.push({id: impId, date: ymd(new Date()), files: groups.map(g => g.t.file).join(', '), n: all.length, src: [...new Set(groups.map(g => g.t.src))].join(',')});
       if (hasBank){
         const b = parseNum(ov.querySelector('#riBal').value), fr = parseNum(ov.querySelector('#riFrame').value);
         if (b != null) Object.assign(K.acct, {balance: b, balDate: lastBal && lastBal.balDate || ymd(new Date())});
@@ -660,7 +676,7 @@ function reviewImport(res, frame, balInfo){
       }
       K.onb.imported = true;
       save(); closeModal(); renderAll(); show('home');
-      toast(`יובאו ${all.length} תנועות` + (repl ? ` · ${repl} ידניות הוחלפו בשורות מהבנק` : ''));
+      toast(all.length ? `יובאו ${all.length} תנועות` + (repl ? ` · ${repl} ידניות הוחלפו בשורות מהבנק` : '') + (balInfo ? ` · היתרה ${money(K.acct.balance)}` : '') : `היתרה עודכנה: ${money(K.acct.balance)}`);
       if (pendingDocs){ const d = pendingDocs; pendingDocs = null; setTimeout(() => reviewDocs(d), 400); }
     };
   });
@@ -931,9 +947,11 @@ function renderHome(){
       <div><small>הוצאות</small><b class="neg">${money(st.spend)}</b></div>
       <div><small>${b.isNow ? 'קבועות שעוד ירדו' : 'נטו'}</small><b>${b.isNow ? money(b.fixedLeft) : money(st.net)}</b></div>
     </div>
+    ${K.acct.balance == null ? `<button class="btn" id="quHome" style="width:100%;margin-bottom:12px">עדכון יתרה מהיר מצילום מסך</button>` : ''}
     ${K.acct.balance != null ? `<div class="card"><h3>מצב החשבון בבנק <span class="r">נכון ל־${fmtD(K.acct.balDate)}</span></h3>
       <div class="kv"><span>יתרה</span><span class="${K.acct.balance < 0 ? 'neg' : 'pos'}">${money(K.acct.balance)}</span></div>
       ${K.acct.frame ? `<div class="kv"><span>מסגרת</span><span>${money(-K.acct.frame)}</span></div><div class="kv"><span>מרחק מתקרת המסגרת</span><span class="${room < K.acct.frame * .2 ? 'neg' : ''}">${money(room)}</span></div>` : ''}
+      <button class="btn" id="quHome" style="width:100%;margin-top:10px;padding:10px">עדכון מהיר מצילום מסך</button>
     </div>` : ''}
     <div class="card"><h3>תובנות לחודש</h3>${al.map(([t, a, s]) => `<div class="alert ${t}"><div class="ic">${ICON[t === 'g' ? 'ok' : t === 'i' ? 'info' : 'warn']}</div><div>${esc(a)}${s ? `<small>${esc(s)}</small>` : ''}</div></div>`).join('')}</div>
     <div class="card"><h3>לאן הולך הכסף <span class="r">${st.txs.length} תנועות</span></h3>
@@ -943,6 +961,7 @@ function renderHome(){
   bindHome(el);
 }
 function bindHome(el){
+  const qh = el.querySelector('#quHome'); if (qh) qh.onclick = quickUpdate;
   const p = el.querySelector('#mPrev'), n = el.querySelector('#mNext');
   if (p) p.onclick = () => { curKey = shiftKey(curKey, -1); renderHome(); };
   if (n) n.onclick = () => { if (curKey < nowKey()){ curKey = shiftKey(curKey, 1); renderHome(); } };
