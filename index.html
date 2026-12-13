@@ -158,8 +158,9 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '1.8';
+const VERSION = '1.9';
 const WHATSNEW = [
+  'שותף בתשלום משכנתא/הלוואה (ערב, הורים) – בחישוב נספר רק החלק שלך, עם זיהוי אוטומטי מדף הבנק',
   'כמה מסמכים שונים בבת אחת (משכנתא, הלוואות, תנועות) – כל אחד נכנס למקום שלו',
   'עדכון הלוואה קיימת ממסמך חדש, בלי כפילות',
   'עדכון מהיר מצילום מסך: רק היתרה, או התנועות של השבוע האחרון',
@@ -195,10 +196,10 @@ const CATS = [
   ['subs','מנויים ואפליקציות','#9b59b6'],['charity','צדקה ותרומות','#d4a017'],['leisure','פנאי, חופשות ובילוי','#3498db'],['gifts','מתנות ואירועים','#e84393'],
   ['cash','משיכת מזומן','#95a5a6'],['transfer','העברות, ביט ופייבוקס','#6c7a89'],['loan','הלוואות ומשכנתא','#7b241c'],['rent','שכירות','#6e2c00'],
   ['fees','עמלות וריבית','#b03a2e'],['cardpay','חיוב כרטיס אשראי','#aab7c4'],['save','חיסכון והשקעות','#1abc9c'],['other','שונות','#bdc3c7'],
-  ['salary','משכורת','#1e8a5a'],['allow','קצבאות וביטוח לאומי','#27ae60'],['incother','הכנסה אחרת','#58d68d']
+  ['salary','משכורת','#1e8a5a'],['partner','השתתפות בהחזר הלוואה','#48c9b0'],['allow','קצבאות וביטוח לאומי','#27ae60'],['incother','הכנסה אחרת','#58d68d']
 ];
 const CATMAP = Object.fromEntries(CATS.map(([id, n, c]) => [id, {id, name: n, color: c}]));
-const INCOME_CATS = ['salary','allow','incother'];
+const INCOME_CATS = ['salary','allow','incother','partner'];
 const NOSPEND = ['cardpay','save'];
 // מילות מפתח – מהספציפי לכללי
 const KW = [
@@ -481,6 +482,7 @@ async function readSheetFile(file){
 /* ---------- PDF / צילום → Gemini ---------- */
 const AI_PROMPT = `זה מסמך כספי ישראלי: דף חשבון בנק, פירוט חיובי כרטיס אשראי (מקס, כאל, ישראכרט), מסמך הלוואה/משכנתא (דוח יתרות, לוח סילוקין, אישור יתרה), או תלוש משכורת.
 אם זה מסמך הלוואה או משכנתא – החזר JSON בלבד: {"doc_type":"loan","kind":"mortgage|loan|car|other","lender":"שם הבנק/הגוף","name":"תיאור קצר","original":מספר או null,"balance":יתרה לסילוק,"monthly":התשלום החודשי,"rate":ריבית שנתית באחוזים או null,"payments_left":מספר או null,"end_date":"YYYY-MM-DD" או null,"pay_day":יום בחודש או null,"as_of":"YYYY-MM-DD","tracks":[{"name":"שם המסלול (פריים, קבועה לא צמודה, משתנה כל 5 וכו')","balance":מספר,"rate":מספר,"monthly":מספר,"end_date":"YYYY-MM-DD"}]}.
+במסך משכנתא/הלוואה: balance = היתרה ללא עמלות פירעון מוקדם (אם יש שתי יתרות), monthly = ההחזר החודשי הקרוב, pay_day = היום בחודש של ההחזר הקרוב, original = סכום ההלוואה המקורי.
 אם זה תלוש משכורת – החזר: {"doc_type":"payslip","employer":"","month":"YYYY-MM","gross":מספר,"net":נטו לתשלום,"name":"שם העובד – רק שם פרטי"}.
 אחרת (דף בנק או פירוט אשראי) – החזר JSON בלבד במבנה:
 {"doc_type":"statement","source":"bank|max|cal|isra|card","bank_name":"","frame":מספר או null,"balance":מספר או null,"balance_date":"YYYY-MM-DD" או null,
@@ -766,11 +768,24 @@ function editLoan(L, isNew, file, after){
     <label class="f">שם / תיאור</label><input class="in" data-l="name" value="${esc(L.name)}" placeholder="למשל: משכנתא על הדירה">
     <label class="f">מלווה (בנק / חברה)</label><input class="in" data-l="lender" value="${esc(L.lender)}" placeholder="למשל: מזרחי טפחות">
     ${f('balance', 'יתרה לסילוק (₪)')}${f('monthly', 'תשלום חודשי (₪)')}${f('rate', 'ריבית שנתית (%)', 'למשל 4.5')}${f('payLeft', 'כמה תשלומים נשארו')}${f('day', 'יום החיוב בחודש')}
+    <div class="card" style="box-shadow:none;border:1.5px solid #e3e9f0;margin-top:14px;padding:12px">
+      <b style="color:#1f4f7a">מישהו משתתף בתשלום?</b> <small style="color:#6a7a8c">(ערב, הורים, שותף)</small>
+      ${(() => { const sg = partnerGuess(L); return sg ? `<div class="tip" style="margin-top:8px">בדף הבנק יורד ממך בחודשים האחרונים רק <b>${money(sg.mine)}</b> על "${esc(sg.desc)}" – כנראה שמישהו משלם את השאר (<b>${money(sg.other)}</b>). <button class="link" id="lnUseGuess">למלא לפי זה</button></div>` : ''; })()}
+      <label class="f">שם</label><input class="in" id="pnN" value="${esc((L.partner || {}).name || '')}" placeholder="למשל: אבא (ערב)">
+      <label class="f">כמה הוא משלם כל חודש (₪)</label><input class="in" id="pnA" inputmode="decimal" style="direction:ltr" value="${(L.partner || {}).amount || ''}">
+      <label class="f">החל מתאריך</label><input class="in" id="pnF" type="date" style="direction:ltr" value="${(L.partner || {}).from || ''}">
+      <label class="f">איך הוא משלם?</label>
+      <select class="in" id="pnH"><option value="direct"${(L.partner || {}).how !== 'transfer' ? ' selected' : ''}>ישירות לבנק – אצלי יורד פחות</option><option value="transfer"${(L.partner || {}).how === 'transfer' ? ' selected' : ''}>מעביר אליי כסף, והמשכנתא יורדת ממני במלואה</option></select>
+      <small style="color:#6a7a8c;display:block;margin-top:6px;line-height:1.5">בחישוב ההוצאות הקבועות נספר רק החלק שלך. אם הוא מעביר אליך – ההעברה שלו תסומן כ"השתתפות במשכנתא" ולא כהכנסה רגילה.</small>
+    </div>
     ${L.tracks && L.tracks.length ? `<label class="f">מסלולים</label>${L.tracks.map(t => `<div class="row"><div class="tx2">${esc(t.name)}<small>${t.rate != null ? 'ריבית ' + t.rate + '% · ' : ''}${t.end ? 'עד ' + fmtD(t.end) : ''}</small></div><div style="text-align:left"><b style="direction:ltr;display:block">${money(t.balance)}</b><small style="direction:ltr;color:#6a7a8c">${t.monthly ? money(t.monthly) + ' לחודש' : ''}</small></div></div>`).join('')}` : ''}
     </div><div class="sf"><div class="btns">${isNew ? '<button class="btn" id="lnSkip">ביטול</button>' : '<button class="btn r" id="lnDel">מחיקה</button><button class="btn" data-close>סגירה</button>'}<button class="btn p" id="lnGo">שמירה</button></div></div>`, ov => {
     ov.querySelector('#lnGo').onclick = () => {
       ov.querySelectorAll('[data-l]').forEach(i => { const k = i.dataset.l; L[k] = ['kind', 'name', 'lender'].includes(k) ? i.value.trim() : (i.value === '' ? null : Math.abs(parseNum(i.value))); });
       if (!L.monthly && !L.balance) return toast('צריך לפחות יתרה או תשלום חודשי');
+      const pa = Math.abs(parseNum(ov.querySelector('#pnA').value) || 0);
+      L.partner = pa ? {name: ov.querySelector('#pnN').value.trim() || 'שותף', amount: pa, from: ov.querySelector('#pnF').value || ymd(new Date()), how: ov.querySelector('#pnH').value} : null;
+      if (L.partner && L.partner.how === 'transfer' && L.partner.name){ /* העברות מהשותף – לא הכנסה רגילה */ }
       if (L.payLeft && !L.end){ const d = new Date(); d.setMonth(d.getMonth() + L.payLeft); L.end = ymd(d); }
       if (!L.name) L.name = LOAN_KIND[L.kind];
       L.mt = Date.now();
@@ -783,9 +798,21 @@ function editLoan(L, isNew, file, after){
       }
       save(); closeModal(); renderAll(); toast('נשמר'); if (after) after();
     };
+    const ug = ov.querySelector('#lnUseGuess'); if (ug) ug.onclick = () => { const sg = partnerGuess(L); ov.querySelector('#pnA').value = Math.round(sg.other * 100) / 100; ov.querySelector('#pnF').value = sg.from; ov.querySelector('#pnH').value = 'direct'; if (!ov.querySelector('#pnN').value) ov.querySelector('#pnN').value = 'ערב / שותף'; };
     const sk = ov.querySelector('#lnSkip'); if (sk) sk.onclick = () => { closeModal(); if (after) after(); };
     const dl = ov.querySelector('#lnDel'); if (dl) dl.onclick = () => { if (!confirm('למחוק?')) return; K.loans = K.loans.filter(x => x !== L); K.tomb['l:' + L.id] = Date.now(); save(); closeModal(); renderAll(); };
   });
+}
+// החלק שלי בהחזר החודשי (בלי מה שהשותף משלם ישירות)
+function myMonthly(l){ const p = l.partner; if (p && p.how !== 'transfer' && (!p.from || p.from <= ymd(new Date()))) return Math.max(0, (l.monthly || 0) - p.amount); return l.monthly || 0; }
+function partnerGuess(L){
+  if (!L.monthly) return null;
+  const rx = L.kind === 'mortgage' ? /משכנת|טפחות/ : /הלוואה|הלוואת/;
+  const hits = K.tx.filter(t => t.src === 'bank' && t.amt < 0 && rx.test(t.desc)).sort((a, b) => a.d < b.d ? 1 : -1).slice(0, 3);
+  if (!hits.length) return null;
+  const mine = hits.reduce((a, t) => a - t.amt, 0) / hits.length, other = L.monthly - mine;
+  if (other < 100 || other > L.monthly * 0.95) return null;
+  return {mine, other, desc: hits[0].desc, from: hits[hits.length - 1].d};
 }
 function bestLoanMatch(L){
   let best = null, sc = 0;
@@ -799,7 +826,7 @@ function bestLoanMatch(L){
   }
   return sc >= 4 ? best : null;
 }
-function loansTotals(){ const ls = K.loans || []; return {n: ls.length, bal: ls.reduce((a, l) => a + (l.balance || 0), 0), mon: ls.reduce((a, l) => a + (l.monthly || 0), 0)}; }
+function loansTotals(){ const ls = K.loans || []; return {n: ls.length, bal: ls.reduce((a, l) => a + (l.balance || 0), 0), mon: ls.reduce((a, l) => a + myMonthly(l), 0), full: ls.reduce((a, l) => a + (l.monthly || 0), 0)}; }
 
 /* ---------- חישובים ---------- */
 function liveTx(){ return K.tx; }
@@ -827,6 +854,7 @@ function monthStats(key){
   let hasBank = false;
   for (const t of txs){
     if (t.src === 'bank') hasBank = true;
+    if (t.amt > 0 && t.cat === 'partner'){ spend -= t.amt; byCat.loan = (byCat.loan || 0) - t.amt; continue; }
     if (t.amt > 0 && (t.src === 'bank' || t.manual) && !['save','cardpay'].includes(t.cat)){ inc += t.amt; continue; }
     if (t.amt > 0 && t.src !== 'bank'){ const v = Math.min(t.amt, byCat[t.cat] || t.amt); spend -= t.amt; byCat[t.cat] = (byCat[t.cat] || 0) - t.amt; continue; } // זיכוי בכרטיס
     if (isSpend(t, cdm)){
@@ -845,7 +873,7 @@ function monthStats(key){
       const already = txs.some(t => t.amt < 0 && f.match && normDesc(t.desc).includes(f.match));
       if (!already){ spend += +f.amount; byCat[f.cat || 'other'] = (byCat[f.cat || 'other'] || 0) + +f.amount; est = true; }
     }
-    for (const l of K.loans || []) if (l.monthly){ spend += l.monthly; byCat.loan = (byCat.loan || 0) + l.monthly; est = true; }
+    for (const l of K.loans || []) if (myMonthly(l)){ spend += myMonthly(l); byCat.loan = (byCat.loan || 0) + myMonthly(l); est = true; }
   }
   return {key, txs, inc, spend: Math.max(0, spend), fixedSpent, byCat, byMerch, net: inc - Math.max(0, spend), hasBank, est};
 }
@@ -854,7 +882,7 @@ function fixedTotals(){
   const ls = K.loans || [], hasM = ls.some(l => l.kind === 'mortgage'), hasL = ls.some(l => l.kind !== 'mortgage');
   let inc = 0, out = 0;
   for (const f of K.fixed){ if (f.type === 'in') inc += +f.amount || 0; else if (!(f.wz === 'mort' && hasM) && !(f.wz === 'loan' && hasL) && !(f.wz === 'car' && ls.some(l => l.kind === 'car'))) out += +f.amount || 0; }
-  for (const l of ls) out += l.monthly || 0;
+  for (const l of ls) out += myMonthly(l);
   return {inc, out};
 }
 function installments(){
@@ -1288,7 +1316,7 @@ function renderSet(){
       <div class="btns"><button class="btn g" data-addfx="in">+ הכנסה</button><button class="btn r" data-addfx="out">+ הוצאה</button></div>
     </div>
     <div class="card"><h3>הלוואות ומשכנתא <span class="r">${(K.loans || []).length ? money(loansTotals().mon) + ' לחודש' : ''}</span></h3>
-      ${(K.loans || []).length ? K.loans.map(l => `<div class="row" data-ln="${l.id}"><div class="tx2">${esc(l.name)}<small>${LOAN_KIND[l.kind]}${l.lender ? ' · ' + esc(l.lender) : ''}${l.rate != null ? ' · ' + l.rate + '%' : ''}${l.payLeft ? ' · נשארו ' + l.payLeft + ' תשלומים' : ''}</small></div><div style="text-align:left"><b style="direction:ltr;display:block">${money(l.monthly)}</b><small style="direction:ltr;color:#6a7a8c">יתרה ${money(l.balance)}</small></div></div>`).join('') : '<p style="font-size:14px;color:#4a5a6c;margin:0 0 6px">מצלמים או מעלים דוח יתרות של המשכנתא, לוח סילוקין או אישור יתרת הלוואה – והמערכת שואבת: יתרה, תשלום חודשי, ריבית, כמה תשלומים נשארו ומסלולים.</p>'}
+      ${(K.loans || []).length ? K.loans.map(l => `<div class="row" data-ln="${l.id}"><div class="tx2">${esc(l.name)}<small>${LOAN_KIND[l.kind]}${l.lender ? ' · ' + esc(l.lender) : ''}${l.rate != null ? ' · ' + l.rate + '%' : ''}${l.payLeft ? ' · נשארו ' + l.payLeft + ' תשלומים' : ''}</small></div><div style="text-align:left"><b style="direction:ltr;display:block">${money(myMonthly(l))}</b><small style="direction:ltr;color:#6a7a8c">${l.partner ? 'מתוך ' + money(l.monthly) + ' · ' : ''}יתרה ${money(l.balance)}</small></div></div>`).join('') : '<p style="font-size:14px;color:#4a5a6c;margin:0 0 6px">מצלמים או מעלים דוח יתרות של המשכנתא, לוח סילוקין או אישור יתרת הלוואה – והמערכת שואבת: יתרה, תשלום חודשי, ריבית, כמה תשלומים נשארו ומסלולים.</p>'}
       <div class="btns"><button class="btn p" id="lnDoc">מסמך הלוואה / משכנתא</button><button class="btn" id="lnMan">הוספה ידנית</button></div>
     </div>
     <div class="card"><h3>החשבון והיעדים</h3>
