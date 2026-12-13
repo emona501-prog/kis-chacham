@@ -1627,7 +1627,7 @@ function statDetail(kind, key){
     const lp = leftPicture(key);
     // אולי כפול: שתי הוצאות קבועות של אותו בית עסק (שם דומה) או עם אותו זיהוי
     const w1 = f => mkey(f.match || f.name).split(' ')[0] || '';
-    const dupOf = f => left.find(g => g !== f && ((f.match && g.match && (f.match === g.match || fmatch(g.name, f.match) || fmatch(f.name, g.match))) || (w1(f).length > 2 && w1(f) === w1(g) && Math.abs(f.amount - g.amount) <= Math.max(5, f.amount * 0.15))));
+    const dupOf = f => left.find(g => g !== f && (mkey(f.name) === mkey(g.name) || (f.match && g.match && (f.match === g.match || (f.match.length > 5 && fmatch(g.name, f.match) && g.match.length > 5 && fmatch(f.name, g.match))))));
     body = (lp.loanLeft ? line('משכנתא והלוואות', lp.loanLeft, 'לפי מה שיורד מהבנק כל חודש') : '') + '<small style="color:#6a7a8c;display:block;margin:4px 0">לוחצים על הוצאה כדי לתקן או למחוק (למשל אם היא מופיעה פעמיים – מהשאלון וגם מהוראות הקבע)</small>' + left.map(f => line(f.name, +f.amount, `${CATMAP[f.cat] ? CATMAP[f.cat].name : ''}${f.cash ? ' · במזומן' : ''}${f.var ? ' · משתנה (ממוצע)' : ''}${f.day ? ' · בערך ב־' + f.day : ''} · ${f.wz || f.wzx ? 'מהשאלון' : f.cash ? 'מזומן' : f.match ? 'הוראת קבע / חיוב חוזר' : 'נוספה ידנית'}${dupOf(f) ? ' · <b style="color:#c0392b">אולי כפול – גם "' + esc(dupOf(f).name) + '"</b>' : ''}`, `data-fxe="${f.id}"`)).join('') || '<p style="color:#8a97a6">כל הקבועות כבר ירדו החודש</p>';
     body += `<div class="kv" style="font-weight:700"><span>סה"כ</span><span>${money(b.fixedLeft)}</span></div>`;
   }
