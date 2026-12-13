@@ -161,8 +161,9 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '5.0';
+const VERSION = '5.1';
 const WHATSNEW = [
+  'הלוואות ומשכנתא: המערכת משווה למה שיורד בפועל מהבנק – מזהה ערב/שותף שמשלם חלק, ותשלומי הלוואה שעוד לא הוגדרו',
   'מסך הבית אומר כמה מותר לבזבז עד סוף המחזור בלי לחרוג – או כמה חסר',
   'יעד חודשי להקטנת המינוס: נשמר בצד לפני שמחשבים כמה מותר לבזבז, עם הערכה מתי המינוס ייסגר',
   'המשכנתא וההלוואות נספרות לפי מה שיורד מהבנק בפועל בכל חודש',
@@ -915,6 +916,15 @@ function editLoan(L, isNew, file, after){
 }
 // החלק שלי בהחזר החודשי (בלי מה שהשותף משלם ישירות)
 function myMonthly(l){ const p = l.partner; if (p && p.how !== 'transfer' && (!p.from || p.from <= ymd(new Date()))) return Math.max(0, (l.monthly || 0) - p.amount); return l.monthly || 0; }
+// תשלומי הלוואות שיורדים מהבנק, מקובצים לפי שם (טפחות, בנק ירושלים…) – ממוצע 3 האחרונים
+function bankLoanGroups(){
+  const g = {};
+  for (const t of K.tx) if (t.src === 'bank' && t.cat === 'loan' && t.amt < 0){ const k = mkey(t.desc); (g[k] = g[k] || {desc: t.desc, list: []}).list.push(t); }
+  return Object.values(g).map(x => { x.list.sort((a, b) => a.d < b.d ? 1 : -1); const l3 = x.list.slice(0, 3); x.avg = Math.round(l3.reduce((a, t) => a - t.amt, 0) / l3.length * 100) / 100; x.last = x.list[0]; return x; }).filter(x => x.list.length >= 2);
+}
+function loanKeyword(L){ const s = (L.lender || '') + ' ' + (L.name || ''); const m = s.match(/טפחות|מזרחי|ירושלים|לאומי|הפועלים|פועלים|דיסקונט|מרכנתיל|בינלאומי|אגוד|יהב|מסד|ירושלים/); return m ? (m[0] === 'מזרחי' ? 'טפחות' : m[0] === 'הפועלים' ? 'פועלים' : m[0]) : ''; }
+function loanBankMatch(L){ const k = loanKeyword(L); if (!k) return null; return bankLoanGroups().find(g => g.desc.includes(k)) || null; }
+function unmatchedBankLoans(){ const used = new Set((K.loans || []).map(l => { const m = loanBankMatch(l); return m && m.desc; }).filter(Boolean)); return bankLoanGroups().filter(g => !used.has(g.desc)); }
 function partnerGuess(L){
   if (!L.monthly) return null;
   const rx = L.kind === 'mortgage' ? /משכנת|טפחות/ : /הלוואה|הלוואת/;
@@ -1618,7 +1628,7 @@ function leftPicture(key){
   const open = K.fixed.filter(f => f.type === 'out' && !['mort','loan','car'].includes(f.wz) && (f.cash || !cyc.some(t => fmatch(t.desc, f.match))));
   const nonLoanBank = open.filter(f => !f.cash).reduce((a, f) => a + (+f.amount || 0), 0), nonLoanAll = open.reduce((a, f) => a + (+f.amount || 0), 0);
   // הלוואות ומשכנתא: הגבוה מבין מה שהוגדר לבין מה שיורד מהבנק בממוצע (כל התשלום יוצא מהחשבון, גם אם שותף מחזיר חלק)
-  const defined = hasLoans ? ls.reduce((a, l) => a + (+l.monthly || myMonthly(l)), 0) : K.fixed.filter(f => f.type === 'out' && ['mort','loan','car'].includes(f.wz)).reduce((a, f) => a + (+f.amount || 0), 0);
+  const defined = hasLoans ? ls.reduce((a, l) => a + myMonthly(l), 0) : K.fixed.filter(f => f.type === 'out' && ['mort','loan','car'].includes(f.wz)).reduce((a, f) => a + (+f.amount || 0), 0);
   const prev = [...new Set(K.tx.filter(t => t.src === 'bank').map(t => txCycle(t)))].filter(k => k < key).sort().slice(-3);
   const fullPrev = prev.filter(k => K.tx.some(t => t.src === 'bank' && txCycle(t) === k && dayDiff(t.d, ymd(cycleRange(k).s)) <= 5) && K.tx.some(t => t.src === 'bank' && txCycle(t) === k && dayDiff(ymd(cycleRange(k).e), t.d) <= 5));
   const bankLoan = fullPrev.length ? fullPrev.map(k => -K.tx.filter(t => t.src === 'bank' && t.cat === 'loan' && t.amt < 0 && txCycle(t) === k).reduce((a, t) => a + t.amt, 0)).reduce((a, b) => a + b, 0) / fullPrev.length : 0;
@@ -2270,7 +2280,11 @@ function renderSet(){
       <button class="btn" id="sgFind" style="width:100%;margin-top:8px">חיפוש חיובים חוזרים בתנועות</button>
     </div>
     <div class="card"><h3>הלוואות ומשכנתא <span class="r">${(K.loans || []).length ? money(loansTotals().mon) + ' לחודש' : ''}</span></h3>
-      ${(K.loans || []).length ? K.loans.map(l => `<div class="row" data-ln="${l.id}"><div class="tx2">${esc(l.name)}<small>${LOAN_KIND[l.kind]}${l.lender ? ' · ' + esc(l.lender) : ''}${l.rate != null ? ' · ' + l.rate + '%' : ''}${l.payLeft ? ' · נשארו ' + l.payLeft + ' תשלומים' : ''}</small></div><div style="text-align:left"><b style="direction:ltr;display:block">${money(myMonthly(l))}</b><small style="direction:ltr;color:#6a7a8c">${l.partner ? 'מתוך ' + money(l.monthly) + ' · ' : ''}יתרה ${money(l.balance)}</small></div></div>`).join('') : '<p style="font-size:14px;color:#4a5a6c;margin:0 0 6px">מצלמים או מעלים דוח יתרות של המשכנתא, לוח סילוקין או אישור יתרת הלוואה – והמערכת שואבת: יתרה, תשלום חודשי, ריבית, כמה תשלומים נשארו ומסלולים.</p>'}
+      ${(K.loans || []).length ? K.loans.map(l => { const bm = loanBankMatch(l), mine = myMonthly(l), diff = bm ? Math.round(l.monthly - bm.avg) : 0;
+        const fix = bm && Math.abs(mine - bm.avg) > 30 && diff > 30 && diff < l.monthly * 0.9;
+        return `<div class="row" data-ln="${l.id}"><div class="tx2">${esc(l.name)}<small>${LOAN_KIND[l.kind]}${l.lender ? ' · ' + esc(l.lender) : ''}${l.rate != null ? ' · ' + l.rate + '%' : ''}${l.payLeft ? ' · נשארו ' + l.payLeft + ' תשלומים' : ''}${bm ? `<br>בבנק יורד ממך: <b>${money(bm.avg)}</b> (${esc(bm.desc)})` : ''}</small></div><div style="text-align:left"><b style="direction:ltr;display:block">${money(mine)}</b><small style="direction:ltr;color:#6a7a8c">${l.partner ? 'מתוך ' + money(l.monthly) + ' · ' : ''}יתרה ${money(l.balance)}</small></div></div>
+        ${fix ? `<div class="tip" style="margin:4px 0 10px">התשלום המלא הוא ${money(l.monthly)}, אבל מהחשבון שלך יורדים רק <b>${money(bm.avg)}</b>. כנראה <b>${money(diff)}</b> משלם הערב/השותף ישירות לבנק.<div class="btns" style="margin-top:8px;justify-content:flex-start"><button class="btn p" data-lnfix="${l.id}">נכון – אני משלם ${money(bm.avg)}</button></div></div>` : ''}`; }).join('') : '<p style="font-size:14px;color:#4a5a6c;margin:0 0 6px">מצלמים או מעלים דוח יתרות של המשכנתא, לוח סילוקין או אישור יתרת הלוואה – והמערכת שואבת: יתרה, תשלום חודשי, ריבית, כמה תשלומים נשארו ומסלולים.</p>'}
+      ${unmatchedBankLoans().map(g => `<div class="tip" style="margin:6px 0 10px;background:#fff6e5;border-color:#f0c36d">בבנק יורד כל חודש תשלום שלא מוגדר כאן: <b>${esc(g.desc)}</b> – כ־${money(g.avg)} בחודש (${g.list.length} חודשים).<div class="btns" style="margin-top:8px;justify-content:flex-start"><button class="btn p" data-lnadd="${esc(mkey(g.desc))}">להוסיף כהלוואה</button></div></div>`).join('')}
       <div class="btns"><button class="btn p" id="lnDoc">מסמך הלוואה / משכנתא</button><button class="btn" id="lnMan">הוספה ידנית</button></div>
     </div>
     ${maaserSettingsHtml()}
@@ -2336,6 +2350,12 @@ function renderSet(){
   el.querySelector('#lnDoc').onclick = () => { if (!aiKey()) toast('לקבצי PDF וצילומים צריך מפתח Gemini (למטה) – לוח סילוקין באקסל עובד גם בלי'); $('#fileIn').click(); };
   el.querySelector('#lnMan').onclick = () => editLoan(null, true);
   el.querySelectorAll('[data-ln]').forEach(r => r.onclick = () => editLoan(K.loans.find(l => l.id === r.dataset.ln), false));
+  el.querySelectorAll('[data-lnfix]').forEach(b => b.onclick = e => { e.stopPropagation(); const l = K.loans.find(x => x.id === b.dataset.lnfix), bm = loanBankMatch(l); if (!l || !bm) return;
+    l.partner = {name: (l.partner && l.partner.name) || 'ערב תומך', amount: Math.round((l.monthly - bm.avg) * 100) / 100, from: (l.partner && l.partner.from) || bm.list[bm.list.length - 1].d, how: 'direct'}; l.mt = Date.now(); save(); renderAll(); toast('עודכן – נספר רק מה שיורד ממך'); });
+  el.querySelectorAll('[data-lnadd]').forEach(b => b.onclick = e => { e.stopPropagation(); const g = unmatchedBankLoans().find(x => mkey(x.desc) === b.dataset.lnadd); if (!g) return;
+    const lender = (g.desc.match(/בנק [^\s-]+|טפחות|לאומי|הפועלים|דיסקונט|מרכנתיל/) || [''])[0];
+    const L = {id: uid(), kind: /משכנת/.test(g.desc) ? 'mortgage' : 'loan', name: (/משכנת/.test(g.desc) ? 'משכנתא' : 'הלוואה') + (lender ? ' – ' + lender : ''), lender, monthly: g.avg, balance: 0, payDay: +g.last.d.slice(8), mt: Date.now()};
+    K.loans.push(L); save(); renderAll(); toast('נוסף – אפשר להשלים יתרה מדוח של הבנק'); });
   el.querySelector('#sClr').onclick = () => { if (!confirm('למחוק את כל התנועות?' + (K.sync ? '\nהן יימחקו גם אצל מי שמחובר איתך.' : ''))) return; const now = Date.now(); K.tx.forEach(t => K.tomb[t.id] = now); K.tx = []; K.imports = []; save(); curKey = null; renderAll(); toast('נמחק'); };
   const q = s => el.querySelector(s);
   if (q('#syAuto')) q('#syAuto').onclick = () => joinSync(salCode);
