@@ -159,8 +159,10 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '3.5';
+const VERSION = '3.6';
 const WHATSNEW = [
+  'כרטיס דביט (חיוב מיידי, כמו כאל): כל חיוב בבנק מותאם לפירוט – בלי כפילויות ובלי לפספס חיובים שאין עליהם פירוט',
+  'קובץ נתונים מתוקן: מעדכן את התנועות ושומר את השאלון, ההלוואות, המעשרות והתנועות הידניות',
   'גיבוי מלא לקובץ ושחזור – בהגדרות',
   'הוראות קבע: המערכת בודקת בהיסטוריה אם הסכום באמת קבוע, או משתנה (כמו כביש 6 או המים) – ואז לוקחת ממוצע חודשי לפי מה שירד בפועל',
   'קריאת מסך "פירוט הוראות הקבע" גם מאתר/אפליקציית מקס וכאל',
@@ -227,7 +229,7 @@ const KW = [
   ['super', /רמי לוי|שופרסל|shufersal|יוחננוף|ויקטורי|victory|אושר עד|יש חסד|חצי חינם|טיב טעם|מגה |מגה בעיר|קרפור|carrefour|מעיין 2000|מעיין אלפיים|סופר|מכולת|מינימרקט|מרכול|יינות ביתן|זול ובגדול|קשת טעמים|פרש מרקט|am:pm|ampm|פירות|ירקות|ירקן|מאפי|מאפיה|לחם|קצביה|אטליז|בשר|עוף|דגים|מעדני|נוני|super|market|גרין|מחסני השוק|היפר|חסד|בר כל|כל בו/i],
   ['food', /וולט|wolt|תן ביס|10bis|ten bis|משלוחה|cibus|סיבוס|מסעד|פיצה|pizza|שווארמה|פלאפל|בורגר|burger|מקדונלד|mcdonald|ארומה|aroma|קפה|cafe|coffee|לנדוור|גרג|סושי|sushi|גלידה|קונדיטורי|שניצל|חומוס|דומינוס|domino|kfc|ג'חנון|בייקרי|bakery|ביסטרו|grill|גריל|מטבח/i],
   ['fuel', /פז |\bפז\b|paz|סונול|sonol|דור אלון|dor alon|דלק |\bדלק\b|ten |yellow|אלונית|מוסך|צמיגים|טסט|רישוי|משרד הרישוי|ליסינג|שלמה סיקסט|אוטו |רכב/i],
-  ['transport', /רב קו|רב-קו|rav kav|מוביט|moovit|גט טקסי|gett|יאנגו|yango|רכבת|אגד|egged|דן |קווים|אפיקים|סופרבוס|פנגו|pango|סלופארק|cellopark|חניון|חניה|חנייה|כביש 6|כביש6|derech eretz|נתיבי|מונית|טקסי/i],
+  ['transport', /רב קו|רב-קו|rav kav|מוביט|moovit|גט טקסי|gett|יאנגו|yango|רכבת|אגד|egged|דן |קווים|אפיקים|סופרבוס|פנגו|pango|סלופארק|cellopark|חניון|חניונ|חניה|חנייה|כביש 6|כביש6|derech eretz|נתיבי|מונית|טקסי/i],
   ['health', /מכבי|כללית|מאוחדת|לאומית|סופר-פארם|סופר פארם|super-pharm|superpharm|ניו פארם|new pharm|בית מרקחת|פארם|רופא|מרפאה|שיניים|אופטיקה|משקפיים|בית חולים|הדסה|שערי צדק|מעבדה|פיזיותרפיה/i],
   ['bills', /חברת החשמל|חשמל לישראל|חח"י|iec|הגיחון|מי |מים|תאגיד|עיריי|ארנונה|אמישראגז|פזגז|סופרגז|גז |ועד בית|דמי ניהול בניין|מי אביבים|מי שבע|מי רעננה|electric|גיחון/i],
   ['insur', /ביטוח(?! לאומי)|הראל|מגדל|כלל |הפניקס|מנורה|איילון|הכשרה|ביטוח ישיר|direct|שומרה|ליברה|libra|wesure|aig/i],
@@ -246,7 +248,7 @@ const KW = [
   ['fees', /עמלה|עמלת|עמ'|דמי ניהול|דמי כרטיס|ריבית|ריב'|דמי חבר|דמי שימוש|עמלות|חריגה מאשראי|הוצאות משפטיות/i],
   ['save', /חיסכון|חסכון|פיקדון|פקדון|קופת גמל|קרן השתלמות|השקעה|ני"ע|ניירות ערך|תיק השקעות|אלטשולר|מיטב|פסגות/i]
 ];
-const CARD_ISSUERS = [['max', /מקס|max it|maxit|לאומי קארד|לאומי כרטיסי/i], ['cal', /כאל|cal |ויזה כאל|visa cal|כרטיסי אשראי לישראל/i], ['isra', /ישראכרט|isracard|אמריקן אקספרס|american express|אמקס|דיינרס|diners/i]];
+const CARD_ISSUERS = [['max', /מקס|max it|maxit|לאומי קארד|לאומי כרטיסי/i], ['cal', /כא"?ל|cal |ויזה כאל|visa cal|כרטיסי אשראי לישראל/i], ['isra', /ישראכרט|isracard|אמריקן אקספרס|american express|אמקס|דיינרס|diners/i]];
 // קטגוריות של מקס/כאל ← שלנו
 const HINT = [[/מזון|צריכה|סופר|מרכולים/, 'super'], [/מסעד|קפה|ברים|מזון מהיר/, 'food'], [/דלק|רכב|תחבורה/, 'fuel'], [/רפואה|מרקחת|בריאות|קוסמטיקה/, 'health'],
   [/תקשורת|מחשבים|סלולר/, 'comm'], [/ביטוח/, 'insur'], [/אופנה|ביגוד|הנעלה/, 'cloth'], [/עיצוב הבית|ריהוט|חשמל ואלקטרוניקה|בית וגן/, 'home'],
@@ -331,6 +333,8 @@ function categorize(desc, amt, hint, src){
   const d = normDesc(desc);
   const fm = amt < 0 && K.fixed.find(f => f.type === 'out' && fmatch(d, f.match)); if (fm && fm.cat) return fm.cat;
   if (src === 'bank' && cardIssuer(d) && amt < 0 && !/הלוואה/.test(d)) return 'cardpay';
+  if (src === 'bank' && cardIssuer(d) && amt > 0 && !/הלוואה/.test(d)) return 'cardpay'; // זיכוי מחברת האשראי – כבר מופיע בפירוט הכרטיס
+  if (amt < 0 && /עירי[י]?ת.{0,12}מיס|ארנונה/.test(d)) return 'bills';
   if (amt > 0){
     if (/משכורת|שכר|salary|מעסיק|שכ"ע/i.test(d)) return 'salary';
     if (/ביטוח לאומי|בטוח לאומי|קצב|מענק|נקודות זיכוי|מס הכנסה החזר|החזר מס/i.test(d)) return 'allow';
@@ -453,6 +457,8 @@ function tablesFromAoa(aoa, fileName){
       // חיפוש טקסט סביב הטבלה לזיהוי המקור
       const around = aoa.slice(Math.max(0, i - 12), i + 1).map(r => r.join(' ')).join(' ');
       const src = detectSource(around + ' ' + allText, fileName, cols);
+      // מספר הכרטיס מהכותרת ("לכרטיס ויזה ... המסתיים ב-3248")
+      if (cols.card4 < 0){ const m4 = around.match(/המסתיים ב-?\s*(\d{4})|כרטיס[^\d]{0,30}(\d{4})\b/); if (m4){ const c4 = m4[1] || m4[2]; rows.forEach(r => { if (!r.card4) r.card4 = c4; }); } }
       out.push({src, rows, cols, title: around.slice(0, 120)});
     }
     i = j;
@@ -1347,15 +1353,26 @@ function maaserToast(inc){ if (K.prof.maaser && inc > 0) setTimeout(() => toast(
 function liveTx(){ return K.tx; }
 function cardDetailMonths(){
   // חודשים (לפי תאריך חיוב/עסקה) שיש בהם פירוט מכרטיס – כדי לא לספור פעמיים את החיוב בבנק
-  const s = new Set();
-  for (const t of K.tx) if (t.src !== 'bank'){ const iss = t.src === 'card' ? '*' : t.src; const d = t.chg || t.d; s.add(iss + '|' + ymOf(d)); s.add('*|' + ymOf(d)); s.add(iss + '|' + ymOf(t.d)); }
+  const s = new Set(); s.cov = {};
+  for (const t of K.tx) if (t.src !== 'bank' && t.src !== 'other' && !t.manual){ const iss = t.src === 'card' ? '*' : t.src; const d = t.chg || t.d; s.add(iss + '|' + ymOf(d)); s.add('*|' + ymOf(d)); s.add(iss + '|' + ymOf(t.d));
+    // טווח התאריכים המדויק שהפירוט מכסה
+    const c = s.cov[iss] = s.cov[iss] || {dMin: t.d, dMax: t.d, cMin: null, cMax: null}; const od = t.od || t.d;
+    if (od < c.dMin) c.dMin = od; if (t.d > c.dMax) c.dMax = t.d;
+    if (t.chg && !t.pend){ if (!c.cMin || t.chg < c.cMin) c.cMin = t.chg; if (!c.cMax || t.chg > c.cMax) c.cMax = t.chg; } }
   return s;
 }
+function dayDiff(a, b){ return Math.round((new Date(a) - new Date(b)) / 864e5); }
 function isSpend(t, cdm){
   if (t.amt >= 0) return false;
   if (t.cat === 'save') return false;
   if (t.cat === 'cardpay'){
-    const iss = cardIssuer(t.desc) || '*', ym = ymOf(t.d);
+    const iss = cardIssuer(t.desc) || '*', ym = ymOf(t.d), c = cdm.cov && cdm.cov[iss];
+    if (c){
+      // כרטיס דביט (חיוב מיידי): כל עסקה יורדת מהבנק יום-יומיים אחרי – נספר רק אם אין עליו פירוט
+      if (/דביט|מיידי/.test(t.desc)) return !(dayDiff(t.d, c.dMin) >= 2 && dayDiff(t.d, c.dMax) <= 4);
+      // כרטיס אשראי עם תאריכי חיוב בפירוט: החיוב בבנק מכוסה רק בטווח תאריכי החיוב שבקבצים
+      if (c.cMin) return !(dayDiff(t.d, c.cMin) >= -3 && dayDiff(t.d, c.cMax) <= 3);
+    }
     const prev = shiftKey(ym, -1);
     return !(cdm.has(iss + '|' + ym) || cdm.has(iss + '|' + prev) || cdm.has('*|' + ym));
   }
@@ -2117,6 +2134,7 @@ function backupData(){
 function restoreData(text){
   let R; try { R = JSON.parse(text); } catch(_) { return toast('הקובץ לא נקרא – צריך קובץ גיבוי של כיס חכם'); }
   if (!R || R.app !== 'kis' || !Array.isArray(R.tx)) return toast('זה לא קובץ גיבוי של כיס חכם');
+  if (R.partial) return restorePartial(R);
   modal(`<div class="sb"><h3>שחזור מגיבוי</h3><p style="font-size:15px;line-height:1.6">בקובץ: <b>${R.tx.length}</b> תנועות, ${(R.fixed || []).length} קבועות, ${(R.loans || []).length} הלוואות${R.backup ? ` · מתאריך ${fmtD(R.backup)}` : ''}.<br>הנתונים הנוכחיים (${K.tx.length} תנועות) יוחלפו. אם יש חשבון משותף – גם בטלפון השני.</p></div>
     <div class="sf"><div class="btns"><button class="btn" data-close>ביטול</button><button class="btn p" id="rsGo">החלפה</button></div></div>`, ov => {
     ov.querySelector('#rsGo').onclick = () => {
@@ -2129,6 +2147,34 @@ function restoreData(text){
       for (const k of ['acct','goal','cfg','prof']) K[k].mt = bump;
       for (const id of keepIds) delete K.tomb[id]; for (const id of fIds) delete K.tomb['f:' + id];
       save(); closeModal(); renderAll(); toast('השחזור הושלם');
+    };
+  });
+}
+// קובץ נתונים מתוקן (רק תנועות, כרטיסים והצעות לקבועות): מחליף את התנועות מהקבצים ושומר את כל השאר –
+// שאלון, הלוואות, מעשרות, תנועות שהוכנסו ידנית והגדרות
+function restorePartial(R){
+  const mine = K.tx.filter(t => t.manual), newF = (R.fixed || []).filter(f => !K.fixed.some(x => x.type === f.type && (x.match && f.match && (fmatch(f.name, x.match) || fmatch(x.name, f.match)) || x.name === f.name)));
+  modal(`<div class="sb"><h3>${esc(R.title || 'קובץ נתונים מתוקן')}</h3><div style="font-size:15px;line-height:1.7">
+    ${R.summary ? `<p style="margin-top:0">${esc(R.summary)}</p>` : ''}
+    <div class="kv"><span>תנועות מהבנק ומהכרטיסים</span><b>${R.tx.length}</b></div>
+    <div class="kv"><span>במקום התנועות שיש עכשיו</span><b>${K.tx.length - mine.length}</b></div>
+    <div class="kv"><span>תנועות ידניות שלכם – נשארות</span><b>${mine.length}</b></div>
+    ${newF.length ? `<div class="kv"><span>הוצאות/הכנסות קבועות חדשות</span><b>${newF.length}</b></div>` : ''}
+    <small style="color:#6a7a8c;display:block;margin-top:6px">השאלון, ההלוואות, המעשרות וההגדרות לא משתנים.</small></div></div>
+    <div class="sf"><div class="btns"><button class="btn" data-close>ביטול</button><button class="btn p" id="rpGo" style="flex:2">עדכון</button></div></div>`, ov => {
+    ov.querySelector('#rpGo').onclick = () => {
+      const now = Date.now(), keep = new Set(R.tx.map(t => t.id));
+      for (const t of K.tx) if (!t.manual && !keep.has(t.id)) K.tomb[t.id] = now;
+      for (const id of keep) delete K.tomb[id];
+      K.tx = mine; replaceManual(R.tx); K.tx = R.tx.map(t => Object.assign(t, {mt: now})).concat(K.tx);
+      for (const [k, v] of Object.entries(R.rules || {})) K.rules[k] = Object.assign({}, v, {mt: now});
+      for (const c of R.cards || []){ const o = (K.cards || []).find(x => x.id === c.id || x.src === c.src && !x.card4); if (o){ K.tomb['c:' + o.id] = now; K.cards = K.cards.filter(x => x !== o); c.name = c.name || o.name; c.limit = c.limit || o.limit; c.day = o.day || c.day; } delete K.tomb['c:' + c.id]; K.cards.push(Object.assign(c, {mt: now + 1})); }
+      if (R.cfg && R.cfg.c4map){ Object.assign(c4map(), R.cfg.c4map); K.cfg.mt = now; }
+      K.cards = K.cards.filter(c => { const gone = c.src === 'card' && c.card4 && c4map()[c.card4]; if (gone) K.tomb['c:' + c.id] = now; return !gone; }); K.cards.forEach(c => { if (c.name == null) c.name = ''; });
+      for (const f of newF) K.fixed.push(Object.assign(f, {id: f.id || uid(), mt: now}));
+      if (R.acct && R.acct.balDate && (!K.acct.balDate || R.acct.balDate >= K.acct.balDate)){ K.acct.balance = R.acct.balance; K.acct.balDate = R.acct.balDate; if (R.acct.bank) K.acct.bank = R.acct.bank; if (R.acct.frame && !K.acct.frame) K.acct.frame = R.acct.frame; K.acct.mt = now; }
+      if (R.imports) K.imports = R.imports;
+      save(); closeModal(); renderAll(); toast('הנתונים עודכנו');
     };
   });
 }
