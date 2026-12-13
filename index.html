@@ -161,7 +161,7 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '5.5';
+const VERSION = '5.6';
 const WHATSNEW = [
   'תובנות לחודש: לוחצים על תובנה ומגיעים ישר לפרטים – עסקאות בתשלומים, קטגוריה, כרטיס או מצב הבנק',
   'הלוואות ומשכנתא: המערכת משווה למה שיורד בפועל מהבנק – מזהה ערב/שותף שמשלם חלק, ותשלומי הלוואה שעוד לא הוגדרו',
@@ -1625,7 +1625,10 @@ function statDetail(kind, key){
     title = 'קבועות שעוד ירדו החודש';
     const left = K.fixed.filter(f => f.type === 'out' && !['mort','loan','car'].includes(f.wz) && (f.cash || !txs.some(t => t.amt < 0 && fmatch(t.desc, f.match))));
     const lp = leftPicture(key);
-    body = (lp.loanLeft ? line('משכנתא והלוואות', lp.loanLeft, 'לפי מה שיורד מהבנק כל חודש') : '') + '<small style="color:#6a7a8c;display:block;margin:4px 0">לוחצים על הוצאה כדי לתקן או למחוק (למשל אם היא מופיעה פעמיים – מהשאלון וגם מהוראות הקבע)</small>' + left.map(f => line(f.name, +f.amount, `${CATMAP[f.cat] ? CATMAP[f.cat].name : ''}${f.cash ? ' · במזומן' : ''}${f.var ? ' · משתנה (ממוצע)' : ''}${f.day ? ' · בערך ב־' + f.day : ''} · ${f.wz || f.wzx ? 'מהשאלון' : f.cash ? 'מזומן' : f.match ? 'הוראת קבע / חיוב חוזר' : 'נוספה ידנית'}`, `data-fxe="${f.id}"`)).join('') || '<p style="color:#8a97a6">כל הקבועות כבר ירדו החודש</p>';
+    // אולי כפול: שתי הוצאות קבועות של אותו בית עסק (שם דומה) או עם אותו זיהוי
+    const w1 = f => mkey(f.match || f.name).split(' ')[0] || '';
+    const dupOf = f => left.find(g => g !== f && ((f.match && g.match && (f.match === g.match || fmatch(g.name, f.match) || fmatch(f.name, g.match))) || (w1(f).length > 2 && w1(f) === w1(g) && Math.abs(f.amount - g.amount) <= Math.max(5, f.amount * 0.15))));
+    body = (lp.loanLeft ? line('משכנתא והלוואות', lp.loanLeft, 'לפי מה שיורד מהבנק כל חודש') : '') + '<small style="color:#6a7a8c;display:block;margin:4px 0">לוחצים על הוצאה כדי לתקן או למחוק (למשל אם היא מופיעה פעמיים – מהשאלון וגם מהוראות הקבע)</small>' + left.map(f => line(f.name, +f.amount, `${CATMAP[f.cat] ? CATMAP[f.cat].name : ''}${f.cash ? ' · במזומן' : ''}${f.var ? ' · משתנה (ממוצע)' : ''}${f.day ? ' · בערך ב־' + f.day : ''} · ${f.wz || f.wzx ? 'מהשאלון' : f.cash ? 'מזומן' : f.match ? 'הוראת קבע / חיוב חוזר' : 'נוספה ידנית'}${dupOf(f) ? ' · <b style="color:#c0392b">אולי כפול – גם "' + esc(dupOf(f).name) + '"</b>' : ''}`, `data-fxe="${f.id}"`)).join('') || '<p style="color:#8a97a6">כל הקבועות כבר ירדו החודש</p>';
     body += `<div class="kv" style="font-weight:700"><span>סה"כ</span><span>${money(b.fixedLeft)}</span></div>`;
   }
   modal(`<div class="sb"><h3>${title}</h3>${body}</div><div class="sf"><div class="btns">${kind !== 'fix' ? `<button class="btn" id="sdAll">לכל התנועות</button>` : ''}<button class="btn p" data-close>סגירה</button></div></div>`, ov => {
