@@ -1,0 +1,50 @@
+# בונה את אפליקציית האנדרואיד של כיס חכם (קריאת התראות תשלום) ומפרסם בעמוד ההורדות.
+name: Build APK
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.9' }
+      - name: מפתח חתימה
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ]; then
+            printf '%s' "$KEYSTORE_B64" | tr -d ' \r\n\t' | base64 -d > "$RUNNER_TEMP/release.jks"
+            P="$(printf '%s' "$KEYSTORE_PASS" | tr -d ' \r\n\t')"; echo "::add-mask::$P"
+            echo "KS_PASS=$P" >> "$GITHUB_ENV"; echo "KS_ALIAS=${KEY_ALIAS:-$(keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$P" | grep PrivateKeyEntry | head -1 | cut -d, -f1)}" >> "$GITHUB_ENV"
+          else
+            echo "::warning::אין סודות חתימה – נבנה עם מפתח זמני (עדכון יחייב התקנה מחדש)"
+            P="tmp$RANDOM$RANDOM"; echo "::add-mask::$P"
+            keytool -genkeypair -keystore "$RUNNER_TEMP/release.jks" -alias kis -keyalg RSA -keysize 2048 -validity 10000 -storepass "$P" -keypass "$P" -dname "CN=Chai Apps,C=IL"
+            echo "KS_PASS=$P" >> "$GITHUB_ENV"; echo "KS_ALIAS=kis" >> "$GITHUB_ENV"
+          fi
+      - name: בניית APK
+        working-directory: android
+        env:
+          VERSION_CODE: '${{ github.run_number }}'
+          KEYSTORE_PATH: ${{ runner.temp }}/release.jks
+          KEYSTORE_PASS: ${{ env.KS_PASS }}
+          KEY_ALIAS: ${{ env.KS_ALIAS }}
+        run: gradle assembleRelease --no-daemon --stacktrace
+      - run: cp android/app/build/outputs/apk/release/app-release.apk kis-chacham.apk
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ github.run_number }}
+          name: כיס חכם לאנדרואיד
+          body: אפליקציית כיס חכם לאנדרואיד – רישום אוטומטי של קניות מהתראות הארנק והכרטיסים.
+          files: kis-chacham.apk
+          make_latest: true
