@@ -162,7 +162,7 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '6.0';
+const VERSION = '6.1';
 const WHATSNEW = [
   'אפליקציית אנדרואיד: כל תשלום בארנק של הטלפון נרשם לבד',
   'הודעת SMS מחברת האשראי: משתפים אותה לכיס חכם והעסקה נרשמת לבד',
@@ -2678,6 +2678,26 @@ try { const sp = new URLSearchParams(location.search), st = [sp.get('title'), sp
 
 if (window.KisNative){ setTimeout(() => window.kisNativeTick(), 1200); document.addEventListener('visibilitychange', () => { if (!document.hidden) window.kisNativeTick(); });
   if (!localStorage.getItem('kis_na_asked') && !KisNative.hasAccess()) setTimeout(() => { localStorage.setItem('kis_na_asked', '1'); modal(`<div class="sb"><h3>רישום קניות אוטומטי</h3><p style="font-size:15px;line-height:1.6">כדי שכל תשלום בארנק של הטלפון (וכל הודעה ממקס/כאל) יירשם לבד – צריך לאשר פעם אחת "גישה להתראות" לכיס חכם.<br>במסך שייפתח: מוצאים את <b>כיס חכם</b> ומדליקים.</p></div><div class="sf"><div class="btns"><button class="btn" data-close>אחר כך</button><button class="btn p" id="naGo" style="flex:2">לאישור</button></div></div>`, ov => ov.querySelector('#naGo').onclick = () => { closeModal(); KisNative.openAccess(); }); }, 2500); }
+
+// תשלום מהאייפון (אוטומציית "עסקה" בקיצורים): ?pay=1&a=סכום&m=בית עסק&c=כרטיס
+try { const sp = new URLSearchParams(location.search);
+  if (sp.get('pay')){
+    history.replaceState(null, '', location.pathname);
+    const rawA = String(sp.get('a') || ''), amt = parseNum((rawA.match(/[\d.,]+/) || [''])[0].replace(/,(?=\d{3}\b)/g, '')) || 0;
+    const merch = normDesc(sp.get('m') || '') || 'קנייה ב־Apple Pay', card = String(sp.get('c') || ''), c4 = (card.match(/(\d{4})\s*$/) || [])[1] || '';
+    const show = (title, body, ok) => { document.body.insertAdjacentHTML('beforeend', `<div id="payOk" style="position:fixed;inset:0;z-index:99;background:${ok ? '#1e8a5a' : '#c0392b'};color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:30px;font-size:20px"><b style="font-size:28px;margin-bottom:10px">${title}</b><div>${body}</div><button onclick="this.parentNode.remove()" style="margin-top:30px;padding:12px 30px;border-radius:14px;border:0;font-size:18px">סגירה</button></div>`); };
+    if (!amt) show('לא התקבל סכום', 'בדקו את הגדרת הקיצור באייפון', false);
+    else {
+      const key = 'ap' + hashStr(merch + '|' + amt + '|' + new Date().toISOString().slice(0, 16));
+      if (!K.tx.some(t => t.nid === key)){
+        const src = c4 && c4map()[c4] || (/כאל|cal/i.test(card) ? 'cal' : 'max');
+        K.tx.push({id: 'm' + uid(), nid: key, d: ymd(new Date()), desc: merch, amt: -amt, src, card4: c4 || undefined, manual: true, inBank: false, inCard: true, cat: categorize(merch, -amt, '', 'card'), note: 'נרשם אוטומטית מהאייפון', imp: '', mt: Date.now()});
+        save(); renderAll();
+      }
+      show('נרשם ✓', `${esc(merch)} – ${money(amt)}<br><small style="opacity:.85">${K.sync && K.sync.code ? 'נשלח לחשבון המשותף…' : 'שימו לב: הטלפון הזה לא מחובר לחשבון המשותף'}</small>`, true);
+      if (K.sync && K.sync.code){ let n = 0; const go = async () => { if (syncBusy && n++ < 20) return setTimeout(go, 500); await syncNow(); const el = document.querySelector('#payOk small'); if (el) el.textContent = K.sync.dirty ? 'לא נשלח עדיין – יישלח בפתיחה הבאה' : 'נשלח לחשבון המשותף – אפשר לסגור'; }; setTimeout(go, 300); }
+    }
+  } } catch(e) {}
 </script>
 </body>
 </html>
