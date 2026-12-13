@@ -154,13 +154,14 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
   <button data-v="set"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>הגדרות</button>
 </nav>
 <input type="file" id="quickIn" accept="image/*" multiple hidden>
-<input type="file" id="fileIn" accept=".xlsx,.xls,.csv,.pdf,image/*,application/pdf,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" multiple hidden>
+<input type="file" id="fileIn" accept=".xlsx,.xls,.csv,.pdf,.json,application/json,application/octet-stream,image/*,application/pdf,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" multiple hidden>
 <div id="toast"></div>
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '3.6';
+const VERSION = '3.7';
 const WHATSNEW = [
+  'קובץ גיבוי או קובץ נתונים מתוקן אפשר לטעון גם דרך כפתור הייבוא',
   'כרטיס דביט (חיוב מיידי, כמו כאל): כל חיוב בבנק מותאם לפירוט – בלי כפילויות ובלי לפספס חיובים שאין עליהם פירוט',
   'קובץ נתונים מתוקן: מעדכן את התנועות ושומר את השאלון, ההלוואות, המעשרות והתנועות הידניות',
   'גיבוי מלא לקובץ ושחזור – בהגדרות',
@@ -647,6 +648,9 @@ function quickUpdate(){
 $('#fileIn').onchange = e => { const files = [...e.target.files]; e.target.value = ''; if (files.length) processFiles(files); };
 let failedFiles = [];
 async function processFiles(files){
+  // קובץ גיבוי / נתונים מתוקן – גם דרך כפתור הייבוא הרגיל
+  const js = [...files].find(f => /\.json$/i.test(f.name) || f.type === 'application/json');
+  if (js){ closeModal(); return js.text().then(restoreData); }
   closeModal(); failedFiles = [];
   const res = [], docs = [], cardInfos = []; let frame = null, balInfo = null;
   // צילומי מסך נשלחים יחד (עד 8 בכל פעם) – כי הם בדרך כלל המשך אחד של השני
@@ -2085,7 +2089,7 @@ function renderSet(){
   });
   el.querySelector('#sExp').onclick = exportData;
   el.querySelector('#sBak').onclick = backupData;
-  el.querySelector('#sRes').onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json'; i.onchange = () => { const f = i.files[0]; if (f) f.text().then(restoreData); }; i.click(); };
+  el.querySelector('#sRes').onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.onchange = () => { const f = i.files[0]; if (f) f.text().then(restoreData); }; i.click(); };
   el.querySelector('#sWz').onclick = openWizard;
   bindMaaserSettings(el);
   el.querySelector('#sgFind').onclick = () => suggestFixedModal();
