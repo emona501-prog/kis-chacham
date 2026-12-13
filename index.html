@@ -190,6 +190,9 @@ const INCOME_CATS = ['salary','allow','incother'];
 const NOSPEND = ['cardpay','save'];
 // מילות מפתח – מהספציפי לכללי
 const KW = [
+  ['health', /סופר.?פארם|super.?pharm|ניו.?פארם|גוד.?פארם|be פארם/i],
+  ['rent', /שכירות|שכר דירה|שכ"ד|דמי שכירות/i],
+  ['loan', /הלוואה|הלוואת|החזר הלוואה|משכנתא|משכנתה|פרעון|פירעון|טפחות|מימון ישיר/i],
   ['comm', /רמי לוי תקשורת|פרטנר|partner|סלקום|cellcom|פלאפון|pelephone|הוט מובייל|hot mobile|\bhot\b|הוט |yes |בזק|bezeq|גולן טלקום|golan|012|019|we4g|אקספון|xphone|וואלה מובייל|טריפל|internet|אינטרנט|סטינג|sting/i],
   ['super', /רמי לוי|שופרסל|shufersal|יוחננוף|ויקטורי|victory|אושר עד|יש חסד|חצי חינם|טיב טעם|מגה |מגה בעיר|קרפור|carrefour|מעיין 2000|מעיין אלפיים|סופר|מכולת|מינימרקט|מרכול|יינות ביתן|זול ובגדול|קשת טעמים|פרש מרקט|am:pm|ampm|פירות|ירקות|ירקן|מאפי|מאפיה|לחם|קצביה|אטליז|בשר|עוף|דגים|מעדני|נוני|super|market|גרין|מחסני השוק|היפר|חסד|בר כל|כל בו/i],
   ['food', /וולט|wolt|תן ביס|10bis|ten bis|משלוחה|cibus|סיבוס|מסעד|פיצה|pizza|שווארמה|פלאפל|בורגר|burger|מקדונלד|mcdonald|ארומה|aroma|קפה|cafe|coffee|לנדוור|גרג|סושי|sushi|גלידה|קונדיטורי|שניצל|חומוס|דומינוס|domino|kfc|ג'חנון|בייקרי|bakery|ביסטרו|grill|גריל|מטבח/i],
@@ -283,13 +286,14 @@ function categorize(desc, amt, hint, src){
   const k = mkey(desc);
   if (K.rules[k] && K.rules[k].cat) return K.rules[k].cat;
   const d = normDesc(desc);
+  const fm = amt < 0 && K.fixed.find(f => f.type === 'out' && f.match && d.includes(f.match)); if (fm && fm.cat) return fm.cat;
   if (src === 'bank' && cardIssuer(d) && amt < 0 && !/הלוואה/.test(d)) return 'cardpay';
   if (amt > 0){
     if (/משכורת|שכר|salary|מעסיק|שכ"ע/i.test(d)) return 'salary';
     if (/ביטוח לאומי|בטוח לאומי|קצב|מענק|נקודות זיכוי|מס הכנסה החזר|החזר מס/i.test(d)) return 'allow';
     if (/משיכ|כספומט/.test(d)) return 'cash';
     for (const [c, rx] of KW) if ((c === 'transfer' || c === 'save' || c === 'loan') && rx.test(d)) return c === 'save' ? 'save' : c === 'loan' ? 'incother' : 'transfer';
-    if (src !== 'bank') return 'other'; // זיכוי בכרטיס
+    if (src !== 'bank'){ for (const [c, rx] of KW) if (rx.test(d)) return c; if (hint) for (const [rx, c] of HINT) if (rx.test(hint)) return c; return 'other'; } // זיכוי בכרטיס – לאותה קטגוריה
     return 'incother';
   }
   if (/ביטוח לאומי|בטוח לאומי/.test(d)) return 'insur';
@@ -349,7 +353,7 @@ function findCols(row){
   col.debit = pick(H.debit, [col.amt]); col.credit = pick(H.credit, [col.amt, col.debit]);
   col.bal = pick(H.bal);
   col.desc = (() => { const order = [/שם בית ה?עסק|בית עסק/, /תיאור|תאור/, /פרטים|הפעולה|סוג פעולה|פעולה/, /description|merchant/i]; for (const rx of order){ const i = cells.findIndex((c, j) => rx.test(c) && j !== col.date && j !== col.chg && !H.notes.test(c) || (rx.test(c) && /הפעולה/.test(c))); if (i >= 0) return i; } return -1; })();
-  col.notes = cells.findIndex((c, i) => H.notes.test(c) && i !== col.desc);
+  col.notes = cells.map((c, i) => H.notes.test(c) && i !== col.desc && i !== col.amt ? i : -1).filter(i => i >= 0).sort((a, b) => (/הערות/.test(cells[b]) ? 1 : 0) - (/הערות/.test(cells[a]) ? 1 : 0));
   col.card4 = cells.findIndex((c, i) => H.card4.test(c) && !H.notes.test(c) && i !== col.desc && i !== col.amt);
   col.hint = pick(H.hint);
   const ok = col.date >= 0 && col.desc >= 0 && (col.amt >= 0 || col.debit >= 0 || col.credit >= 0);
@@ -394,7 +398,7 @@ function tablesFromAoa(aoa, fileName){
       } else amt = parseNum(r[cols.amt]);
       if (amt == null || !desc && !amt) continue;
       rows.push({d, desc, amt, chg: cols.chg >= 0 ? parseDateAny(r[cols.chg]) : null, bal: cols.bal >= 0 ? parseNum(r[cols.bal]) : null,
-        notes: cols.notes >= 0 ? normDesc(r[cols.notes]) : '', card4: cols.card4 >= 0 ? String(r[cols.card4] || '').replace(/\D/g, '').slice(-4) : '', hint: cols.hint >= 0 ? normDesc(r[cols.hint]) : ''});
+        notes: cols.notes.map(i => normDesc(r[i])).filter(Boolean).join(' · '), card4: cols.card4 >= 0 ? String(r[cols.card4] || '').replace(/\D/g, '').slice(-4) : '', hint: cols.hint >= 0 ? normDesc(r[cols.hint]) : ''});
     }
     if (rows.length){
       // חיפוש טקסט סביב הטבלה לזיהוי המקור
@@ -540,7 +544,7 @@ function reviewImport(res, frame, balInfo){
       <div class="kv"><span>זוהה כ:</span><span style="direction:rtl"><select class="in" data-src="${gi}" style="padding:5px 8px;font-size:14px;width:auto">${['bank','max','cal','isra','card'].map(s => `<option value="${s}"${s === g.t.src ? ' selected' : ''}>${SRC_NAME[s]}</option>`).join('')}</select></span></div>
       <div class="kv"><span>תקופה</span><span>${fmtD(ds[0])} – ${fmtD(ds[ds.length - 1])}</span></div>
       <div class="kv"><span>תנועות חדשות</span><span>${g.fresh.length}${g.tx.length - g.fresh.length ? ` <small style="color:#6a7a8c">(${g.tx.length - g.fresh.length} כבר קיימות)</small>` : ''}</span></div>
-      <div class="kv"><span>הוצאות</span><span class="neg">${money(sum(x => x.amt < 0 && !NOSPEND.includes(x.cat)))}</span></div>
+      <div class="kv"><span>הוצאות</span><span class="neg">${money(-sum(x => x.amt < 0 && !NOSPEND.includes(x.cat)))}</span></div>
       ${g.t.src === 'bank' ? `<div class="kv"><span>הכנסות</span><span class="pos">${money(sum(x => x.amt > 0))}</span></div>` : ''}
       ${top.length ? `<div style="margin-top:6px;font-size:13.5px;color:#4a5a6c">${top.map(([c, v]) => `<span class="pill" style="margin:2px">${CATMAP[c].name}: ${money(v)}</span>`).join(' ')}</div>` : ''}
     </div>`;
@@ -596,16 +600,20 @@ function monthStats(key){
   const cdm = cardDetailMonths();
   const txs = K.tx.filter(t => cycleOf(t.d) === key);
   let inc = 0, spend = 0, fixedSpent = 0; const byCat = {}, byMerch = {};
+  let hasBank = false;
   for (const t of txs){
-    if (t.amt > 0 && !['transfer'].includes(t.cat) && t.src === 'bank') inc += t.amt;
-    else if (t.amt > 0 && t.src === 'bank') inc += t.amt; // העברות נכנסות נחשבות הכנסה
+    if (t.src === 'bank') hasBank = true;
+    if (t.amt > 0 && t.src === 'bank' && !['save','cardpay'].includes(t.cat)) inc += t.amt;
+    if (t.amt > 0 && t.src !== 'bank'){ const v = Math.min(t.amt, byCat[t.cat] || t.amt); spend -= t.amt; byCat[t.cat] = (byCat[t.cat] || 0) - t.amt; continue; } // זיכוי בכרטיס
     if (isSpend(t, cdm)){
       const v = -t.amt; spend += v; byCat[t.cat] = (byCat[t.cat] || 0) + v;
       const mk = mkey(t.desc); byMerch[mk] = (byMerch[mk] || {n: t.desc, v: 0, c: 0}); byMerch[mk].v += v; byMerch[mk].c++;
       if (fixedMatch(t)) fixedSpent += v;
     }
   }
-  return {key, txs, inc, spend, fixedSpent, byCat, byMerch, net: inc - spend};
+  for (const c in byCat) if (byCat[c] <= 0.5) delete byCat[c];
+  if (!hasBank){ const fx = fixedTotals(); inc = fx.inc; }
+  return {key, txs, inc, spend: Math.max(0, spend), fixedSpent, byCat, byMerch, net: inc - Math.max(0, spend), hasBank};
 }
 function monthsWithData(){ return [...new Set(K.tx.map(t => cycleOf(t.d)))].sort(); }
 function fixedTotals(){ let inc = 0, out = 0; for (const f of K.fixed) if (f.type === 'in') inc += +f.amount || 0; else out += +f.amount || 0; return {inc, out}; }
@@ -715,7 +723,7 @@ function renderHome(){
   </div></div>`;
   if (!K.tx.length && !K.fixed.length){ el.innerHTML = `<div class="hero"><div class="lbl">ברוכים הבאים ל</div><div class="big" style="direction:rtl;font-size:32px">כיס חכם</div><div class="sm">מכניסים פעם אחת את ההכנסות וההוצאות הקבועות, טוענים דף בנק ופירוט אשראי – והמערכת אומרת כמה אפשר להוציא, איפה מגזימים ואיך לא להיכנס למינוס.</div></div>` + steps; bindHome(el); return; }
   const b = budgetFor(curKey), st = b.st;
-  const pct = b.avail > 0 ? Math.min(100, Math.round(b.varSpent / Math.max(1, b.income - b.save - (fx.out - b.fixedLeft) - b.fixedLeft) * 100)) : 100;
+  const pct = b.income - b.save > 0 ? Math.min(100, Math.round((st.spend + b.fixedLeft) / (b.income - b.save) * 100)) : 100;
   const cats = Object.entries(st.byCat).sort((a, c) => c[1] - a[1]);
   const maxC = cats.length ? cats[0][1] : 1;
   const al = alertsFor(curKey);
@@ -814,7 +822,8 @@ function renderIns(){
   const stats = months.map(monthStats);
   const fx = fixedTotals();
   const full = stats.filter(s => s.key !== nowKey());
-  const base = full.length ? full : stats;
+  const withBank = full.filter(s => s.hasBank);
+  const base = withBank.length ? withBank : full.length ? full : stats;
   const avgInc = base.reduce((s, x) => s + x.inc, 0) / base.length, avgSp = base.reduce((s, x) => s + x.spend, 0) / base.length;
   const avgNet = avgInc - avgSp;
   // ממוצע לפי קטגוריה
