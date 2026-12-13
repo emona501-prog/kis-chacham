@@ -159,8 +159,10 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '2.7';
+const VERSION = '2.8';
 const WHATSNEW = [
+  'זיהוי אוטומטי של חיובים והכנסות שחוזרים כל חודש – הוספה לקבועים בלחיצה',
+  'קריאת חשבונות (גז, חשמל, מים, ארנונה) ומסך הוראות הקבע של הבנק',
   'כמה חשבונות בנק: יתרה ומסגרת לכל חשבון, סה"כ בכל החשבונות, וזיהוי העברות בין החשבונות שלכם',
   'מסגרות כרטיסי האשראי: כמה תפוס, כמה פנוי, תשלומים עתידיים והחיוב הקרוב – עם התראה לפני התקרה',
   'כתיבה מהירה במסך הבית: כותבים או אומרים "אתמול קניתי ב-200 ברמי לוי" – והתנועה נכנסת לבד',
@@ -314,7 +316,7 @@ function categorize(desc, amt, hint, src){
   const k = mkey(desc);
   if (K.rules[k] && K.rules[k].cat) return K.rules[k].cat;
   const d = normDesc(desc);
-  const fm = amt < 0 && K.fixed.find(f => f.type === 'out' && f.match && d.includes(f.match)); if (fm && fm.cat) return fm.cat;
+  const fm = amt < 0 && K.fixed.find(f => f.type === 'out' && fmatch(d, f.match)); if (fm && fm.cat) return fm.cat;
   if (src === 'bank' && cardIssuer(d) && amt < 0 && !/הלוואה/.test(d)) return 'cardpay';
   if (amt > 0){
     if (/משכורת|שכר|salary|מעסיק|שכ"ע/i.test(d)) return 'salary';
@@ -488,6 +490,8 @@ async function readSheetFile(file){
 const AI_PROMPT = `זה מסמך כספי ישראלי: דף חשבון בנק, פירוט חיובי כרטיס אשראי (מקס, כאל, ישראכרט), מסמך הלוואה/משכנתא (דוח יתרות, לוח סילוקין, אישור יתרה), או תלוש משכורת.
 אם זה מסמך הלוואה או משכנתא – החזר JSON בלבד: {"doc_type":"loan","kind":"mortgage|loan|car|other","lender":"שם הבנק/הגוף","name":"תיאור קצר","original":מספר או null,"balance":יתרה לסילוק,"monthly":התשלום החודשי,"rate":ריבית שנתית באחוזים או null,"payments_left":מספר או null,"end_date":"YYYY-MM-DD" או null,"pay_day":יום בחודש או null,"as_of":"YYYY-MM-DD","tracks":[{"name":"שם המסלול (פריים, קבועה לא צמודה, משתנה כל 5 וכו')","balance":מספר,"rate":מספר,"monthly":מספר,"end_date":"YYYY-MM-DD"}]}.
 במסך משכנתא/הלוואה: balance = היתרה ללא עמלות פירעון מוקדם (אם יש שתי יתרות), monthly = ההחזר החודשי הקרוב, pay_day = היום בחודש של ההחזר הקרוב, original = סכום ההלוואה המקורי.
+אם זה חשבון ספק (גז, חשמל, מים, ארנונה, סלולר, אינטרנט, ועד בית וכו') – החזר: {"doc_type":"bill","supplier":"שם הספק","kind":"gas|electric|water|arnona|phone|internet|vaad|insurance|other","amount":סה"כ לתשלום,"period_from":"YYYY-MM-DD","period_to":"YYYY-MM-DD","months":מספר החודשים שהחשבון מכסה,"due":"YYYY-MM-DD","pay_method":"card|standing|other|unknown"}.
+אם זה מסך/דוח של רשימת הוראות קבע בבנק – החזר: {"doc_type":"standing","items":[{"name":"שם המוטב","amount":מספר או null,"day":יום בחודש או null}]}.
 אם זה תלוש משכורת – החזר: {"doc_type":"payslip","employer":"","month":"YYYY-MM","gross":מספר,"net":נטו לתשלום,"name":"שם העובד – רק שם פרטי"}.
 אחרת (דף בנק או פירוט אשראי) – החזר JSON בלבד במבנה:
 {"doc_type":"statement","source":"bank|max|cal|isra|card","bank_name":"","frame":מספר או null,"balance":מספר או null,"balance_date":"YYYY-MM-DD" או null,
@@ -536,6 +540,7 @@ async function readAiFile(fileOrList){
         for (const o of list){
           if (o.doc_type === 'loan'){ out.loans.push(normLoan(o, 'doc')); continue; }
           if (o.doc_type === 'payslip'){ out.payslips.push(o); continue; }
+          if (o.doc_type === 'bill' || o.doc_type === 'standing'){ (out.others = out.others || []).push(o); continue; }
           const st = stmtFrom(o, file);
           out.tables.push(...st.tables); if (st.bank) out.bank = st.bank; if (st.cardInfo) out.cardInfo = st.cardInfo; if (st.frame) out.frame = st.frame; if (st.balance != null){ out.balance = st.balance; out.balDate = st.balDate; }
         }
@@ -585,7 +590,7 @@ function openImport(){
     <div class="tip" style="margin-top:12px"><b>איך מורידים את הקובץ:</b><br>
     <b>מקס:</b> באתר max.co.il ← פירוט עסקאות ← בחירת חודש ← "ייצוא לאקסל".<br>
     <b>כאל:</b> באתר cal-online.co.il ← פירוט עסקאות ← "ייצוא לאקסל".<br>
-    <b>מזרחי טפחות:</b> באתר או באפליקציה ← עו"ש ← תנועות בחשבון ← בחירת תקופה ← ייצוא לאקסל (או שמירה כ־PDF).<br><b>משכנתא / הלוואה:</b> דוח יתרות, לוח סילוקין או אישור יתרה – PDF, צילום או אקסל.<br><b>תלוש משכורת:</b> PDF או צילום – לעדכון ההכנסה.<br><b>אין קובץ?</b> מצלמים מסך באפליקציה של הבנק או של מקס/כאל, גוללים ומצלמים שוב – ובוחרים את כל הצילומים יחד. תנועה שמופיעה בשני צילומים תיספר פעם אחת.<br>
+    <b>מזרחי טפחות:</b> באתר או באפליקציה ← עו"ש ← תנועות בחשבון ← בחירת תקופה ← ייצוא לאקסל (או שמירה כ־PDF).<br><b>משכנתא / הלוואה:</b> דוח יתרות, לוח סילוקין או אישור יתרה – PDF, צילום או אקסל.<br><b>תלוש משכורת:</b> PDF או צילום – לעדכון ההכנסה.<br><b>חשבונות (גז, חשמל, מים, ארנונה):</b> PDF או צילום – מעדכן את ההוצאה הקבועה (ממוצע לחודש).<br><b>הוראות קבע:</b> צילום של מסך "הוראות קבע" באפליקציה של הבנק – כולן נכנסות כקבועות.<br><b>אין קובץ?</b> מצלמים מסך באפליקציה של הבנק או של מקס/כאל, גוללים ומצלמים שוב – ובוחרים את כל הצילומים יחד. תנועה שמופיעה בשני צילומים תיספר פעם אחת.<br>
     הכי מדויק מאקסל. PDF וצילומי מסך נקראים בעזרת בינה מלאכותית ${aiKey() ? '(מוגדר)' : '– צריך מפתח Gemini בהגדרות'}.</div></div>
     <div class="sf"><div class="btns"><button class="btn" data-close>סגירה</button></div></div>`, ov => {
     ov.querySelector('#dropBox').onclick = () => $('#fileIn').click();
@@ -623,8 +628,9 @@ async function processFiles(files){
       if (r.loan) docs.push({file: fl, loan: r.loan});
       for (const l of r.loans || []) docs.push({file: fl, loan: l});
       for (const p of r.payslips || []) docs.push({file: fl, payslip: p});
+      for (const o of r.others || []) docs.push({file: fl, [o.doc_type]: o});
       if (u.length > 1) f._label = label;
-      if ((r.loan || (r.loans || []).length || (r.payslips || []).length) && !r.tables.length && r.balance == null) continue;
+      if ((r.loan || (r.loans || []).length || (r.payslips || []).length || (r.others || []).length) && !r.tables.length && r.balance == null) continue;
       if (r.cardInfo && r.cardInfo.limit){ cardInfos.push(r.cardInfo); if (!r.tables.length) continue; }
       if (r.frame) frame = r.frame;
       if (r.balance != null && isFinite(+parseNum(r.balance))){ let bd = r.balDate || ymd(new Date()); if (bd > ymd(new Date())) bd = ymd(new Date()); balInfo = {balance: +parseNum(r.balance), balDate: bd, bank: r.bank || ''}; }
@@ -760,6 +766,8 @@ function loanFromSchedule(aoa, fileName){
 function reviewDocs(docs){
   const d = docs.shift(); if (!d) return;
   const next = () => setTimeout(() => reviewDocs(docs), 300);
+  if (d.bill){ billReview(d.bill, d.file, next); return; }
+  if (d.standing){ suggestFixedModal((d.standing.items || []).filter(x => x.name).map(x => ({name: normDesc(x.name), amount: Math.abs(parseNum(x.amount) || 0), day: +x.day || 0, cat: categorize(x.name, -1, '', 'bank') === 'other' ? 'bills' : categorize(x.name, -1, '', 'bank'), match: mkey(x.name).split(' ').slice(0, 2).join(' '), type: 'out', src: 'הוראת קבע'})), 'הוראות הקבע מהבנק', next); return; }
   if (d.payslip){
     const p = d.payslip, net = Math.abs(parseNum(p.net) || 0);
     const cur = K.fixed.filter(f => f.type === 'in');
@@ -1000,6 +1008,73 @@ function readSigned(root, id){
   return neg ? -Math.abs(v) : Math.abs(v);
 }
 
+/* ---------- חשבונות ספקים והצעות לקבועות ---------- */
+const BILL_CAT = {gas: ['bills', 'גז'], electric: ['bills', 'חשמל'], water: ['bills', 'מים'], arnona: ['bills', 'ארנונה'], phone: ['comm', 'סלולר'], internet: ['comm', 'אינטרנט'], vaad: ['bills', 'ועד בית'], insurance: ['insur', 'ביטוח'], other: ['bills', 'חשבון']};
+const BILL_WZ = {gas: 'gas', electric: 'elec', water: 'water', arnona: 'arnona', vaad: 'vaad', phone: 'phone', internet: 'phone', insurance: 'insur'};
+function billReview(b, file, next){
+  const amount = Math.abs(parseNum(b.amount) || 0), [cat, label] = BILL_CAT[b.kind] || BILL_CAT.other;
+  let months = +b.months || 0;
+  if (!months && b.period_from && b.period_to){ const a = new Date(parseDateAny(b.period_from)), z = new Date(parseDateAny(b.period_to)); months = Math.max(1, Math.round((z - a) / (30.4 * 864e5))); }
+  months = months || 1;
+  const monthly = Math.round(amount / months * 100) / 100;
+  const wzKey = BILL_WZ[b.kind], ex = K.fixed.find(f => f.type === 'out' && (wzKey && f.wz === wzKey || f.match && normDesc(b.supplier || '').includes(f.match)));
+  modal(`<div class="sb"><h3>חשבון ${esc(label)}${b.supplier ? ' – ' + esc(b.supplier) : ''}</h3><p style="color:#6a7a8c;font-size:14px;margin-top:0">${esc(file)}</p>
+    <div class="kv"><span>לתשלום</span><span class="neg">${money(amount)}</span></div>
+    ${b.period_from ? `<div class="kv"><span>תקופה</span><span>${fmtD(parseDateAny(b.period_from))} – ${fmtD(parseDateAny(b.period_to))}</span></div>` : ''}
+    <div class="kv"><span>מכסה</span><span style="direction:rtl">${months === 1 ? 'חודש אחד' : months + ' חודשים'}</span></div>
+    <div class="kv" style="border-top:1px solid #e3e9f0;margin-top:6px;padding-top:8px"><span><b>ממוצע לחודש</b></span><span>${money(monthly)}</span></div>
+    <label class="f">${ex ? `לעדכן את ההוצאה הקבועה "${esc(ex.name)}" (כרגע ${money(ex.amount)})` : 'להוסיף כהוצאה קבועה'} – סכום חודשי:</label>
+    <input class="in" id="blA" inputmode="decimal" style="direction:ltr" value="${monthly}">
+    <small style="color:#6a7a8c;display:block;margin-top:6px;line-height:1.5">החשבון עצמו לא נרשם כתנועה – הוא כבר יופיע בדף הבנק או בפירוט האשראי כשישולם. כאן רק מעדכנים כמה הוא עולה בממוצע, לתכנון החודשי.</small>
+    </div><div class="sf"><div class="btns"><button class="btn" id="blSkip">דילוג</button><button class="btn p" id="blGo">${ex ? 'עדכון' : 'הוספה'}</button></div></div>`, ov => {
+    ov.querySelector('#blSkip').onclick = () => { closeModal(); next(); };
+    ov.querySelector('#blGo').onclick = () => {
+      const v = Math.abs(parseNum(ov.querySelector('#blA').value) || 0), now = Date.now();
+      if (ex){ ex.amount = v; ex.mt = now; if (!ex.match && b.supplier) ex.match = mkey(b.supplier).split(' ')[0]; }
+      else K.fixed.push({id: uid(), wz: wzKey, type: 'out', name: label + (b.supplier ? ' – ' + normDesc(b.supplier) : ''), amount: v, day: b.due ? +parseDateAny(b.due).slice(8) : 0, cat, match: b.supplier ? mkey(b.supplier).split(' ')[0] : '', mt: now});
+      save(); closeModal(); renderAll(); toast('ההוצאה הקבועה ' + (ex ? 'עודכנה' : 'נוספה')); next();
+    };
+  });
+}
+// חיובים והכנסות שחוזרים כל חודש – הצעה להוסיף כקבועים
+function fixedSuggestions(){
+  const cutoff = ymd(new Date(Date.now() - 130 * 864e5));
+  const skip = ['super','food','fuel','transport','cash','transfer','cardpay','internal','online','cloth','leisure','gifts','health'];
+  const by = {};
+  for (const t of K.tx){
+    if (t.d < cutoff || t.manual || skip.includes(t.cat) || t.inst) continue;
+    if (t.amt > 0 && !(t.src === 'bank' && ['salary','allow','partner'].includes(t.cat))) continue;
+    if (t.cat === 'loan' && (K.loans || []).length) continue;
+    const k = (t.amt > 0 ? '+' : '-') + mkey(t.desc); (by[k] = by[k] || []).push(t);
+  }
+  const out = [];
+  for (const [k, arr] of Object.entries(by)){
+    const months = new Set(arr.map(t => ymOf(t.d))); if (months.size < 2) continue;
+    const amts = arr.map(t => Math.abs(t.amt)), avg = amts.reduce((a, b) => a + b, 0) / amts.length;
+    if (amts.some(a => Math.abs(a - avg) > Math.max(15, avg * (arr[0].amt > 0 ? 0.3 : 0.25)))) continue;
+    const t0 = arr[arr.length - 1], match = mkey(t0.desc).split(' ').slice(0, 2).join(' ');
+    if (K.fixed.some(f => f.match && (fmatch(t0.desc, f.match) || match.includes(f.match))) || K.fixed.some(f => f.sugKey === k)) continue;
+    const days = arr.map(t => +t.d.slice(8)), day = days.sort((a, b) => a - b)[Math.floor(days.length / 2)];
+    out.push({key: k, name: t0.desc, amount: Math.round(avg * 100) / 100, day, cat: t0.cat, match, type: arr[0].amt > 0 ? 'in' : 'out', src: t0.src === 'bank' ? 'בנק' : SRC_NAME[t0.src], months: months.size});
+  }
+  return out.sort((a, b) => b.amount - a.amount);
+}
+function suggestFixedModal(list, title, after){
+  list = list || fixedSuggestions();
+  if (!list.length){ toast('לא נמצאו חיובים חוזרים חדשים'); if (after) after(); return; }
+  modal(`<div class="sb"><h3>${esc(title || 'זיהינו חיובים והכנסות שחוזרים כל חודש')}</h3><p style="margin-top:0;font-size:14.5px;color:#4a5a6c">מסמנים מה להוסיף להכנסות/הוצאות הקבועות. אפשר לתקן סכום.</p>
+    ${list.map((x, i) => `<label class="row" style="cursor:pointer;align-items:center"><input type="checkbox" data-sg="${i}" checked style="width:20px;height:20px"><div class="tx2">${esc(x.name)}<small>${x.type === 'in' ? 'הכנסה' : CATMAP[x.cat] ? CATMAP[x.cat].name : ''}${x.months ? ' · ' + x.months + ' חודשים' : ''}${x.src ? ' · ' + x.src : ''}${x.day ? ' · בערך ב־' + x.day : ''}</small></div><input class="in" data-sa="${i}" value="${x.amount || ''}" inputmode="decimal" placeholder="₪" style="width:92px;direction:ltr;padding:7px;${x.type === 'in' ? 'color:#1e8a5a' : 'color:#c0392b'}"></label>`).join('')}
+    </div><div class="sf"><div class="btns"><button class="btn" id="sgSkip">לא עכשיו</button><button class="btn p" id="sgGo" style="flex:2">הוספה לקבועים</button></div></div>`, ov => {
+    ov.querySelector('#sgSkip').onclick = () => { closeModal(); if (after) after(); };
+    ov.querySelector('#sgGo').onclick = () => {
+      const now = Date.now(); let n = 0;
+      list.forEach((x, i) => { if (!ov.querySelector(`[data-sg="${i}"]`).checked) return; const a = Math.abs(parseNum(ov.querySelector(`[data-sa="${i}"]`).value) || 0); if (!a) return;
+        K.fixed.push({id: uid(), type: x.type, name: x.name, amount: a, day: x.day || 0, cat: x.type === 'out' ? (x.cat || 'bills') : undefined, match: x.type === 'out' ? x.match : '', sugKey: x.key, mt: now}); n++; });
+      save(); closeModal(); renderAll(); toast(`נוספו ${n} לקבועים`); if (after) after();
+    };
+  });
+}
+
 /* ---------- חישובים ---------- */
 function liveTx(){ return K.tx; }
 function cardDetailMonths(){
@@ -1018,7 +1093,8 @@ function isSpend(t, cdm){
   }
   return true;
 }
-function fixedMatch(t){ return K.fixed.find(f => f.match && normDesc(t.desc).includes(f.match)); }
+function fmatch(desc, m){ if (!m) return false; const d = normDesc(desc); return d.includes(m) || mkey(desc).includes(m.toLowerCase()); }
+function fixedMatch(t){ return K.fixed.find(f => f.type === 'out' && fmatch(t.desc, f.match)); }
 function monthStats(key){
   const cdm = cardDetailMonths();
   const txs = K.tx.filter(t => cycleOf(t.d) === key);
@@ -1043,7 +1119,7 @@ function monthStats(key){
     const fx = fixedTotals(); inc = fx.inc;
     const ls = K.loans || [];
     for (const f of K.fixed) if (f.type === 'out' && !(f.wz === 'mort' && ls.some(l => l.kind === 'mortgage')) && !(f.wz === 'loan' && ls.some(l => l.kind !== 'mortgage'))){
-      const already = txs.some(t => t.amt < 0 && f.match && normDesc(t.desc).includes(f.match));
+      const already = txs.some(t => t.amt < 0 && fmatch(t.desc, f.match));
       if (!already){ spend += +f.amount; byCat[f.cat || 'other'] = (byCat[f.cat || 'other'] || 0) + +f.amount; est = true; }
     }
     for (const l of K.loans || []) if (myMonthly(l)){ spend += myMonthly(l); byCat.loan = (byCat.loan || 0) + myMonthly(l); est = true; }
@@ -1187,6 +1263,7 @@ function renderHome(){
     </div>
     ${!allAccts().some(a => a.balance != null) ? `<button class="btn" id="quHome" style="width:100%;margin-bottom:12px">עדכון יתרה מהיר מצילום מסך</button>` : ''}
     ${acctsHomeHtml()}
+    ${(() => { const n = fixedSuggestions().length; return n ? `<div class="card" id="sgCard" style="cursor:pointer;border:1.5px solid #cfe3f6"><h3>זיהינו ${n} חיובים/הכנסות שחוזרים כל חודש <span class="r" style="color:#2f6fa3;font-weight:700">לבדיקה</span></h3><small style="color:#6a7a8c">סלולר, אינטרנט, ביטוחים, משכורות… – להוסיף אותם כקבועים בלחיצה</small></div>` : ''; })()}
     ${cardsHomeHtml()}
     <div class="card"><h3>תובנות לחודש</h3>${al.map(([t, a, s]) => `<div class="alert ${t}"><div class="ic">${ICON[t === 'g' ? 'ok' : t === 'i' ? 'info' : 'warn']}</div><div>${esc(a)}${s ? `<small>${esc(s)}</small>` : ''}</div></div>`).join('')}</div>
     <div class="card"><h3>לאן הולך הכסף <span class="r">${st.txs.length} תנועות</span></h3>
@@ -1196,6 +1273,7 @@ function renderHome(){
   bindHome(el);
 }
 function bindHome(el){
+  const sgc = el.querySelector('#sgCard'); if (sgc) sgc.onclick = () => suggestFixedModal();
   const hc = el.querySelector('#heroCalc'); if (hc) hc.onclick = () => { const b = budgetFor(curKey), fx = fixedTotals();
     modal(`<div class="sb"><h3>איך מחושב ${b.left >= 0 ? '"נשאר"' : '"חריגה"'}</h3>
       <div class="kv"><span>הכנסות החודש ${b.st.inc >= fx.inc ? '(מה שנכנס בפועל)' : '(לפי ההכנסות הקבועות)'}</span><span class="pos">${money(b.income)}</span></div>
@@ -1643,6 +1721,7 @@ function renderSet(){
     <div class="card" id="fxBox"><h3>הכנסות והוצאות קבועות <span class="r">נטו ${money(fx.inc - fx.out, true)}</span></h3>
       ${K.fixed.length ? ['in', 'out'].map(tp => K.fixed.filter(f => f.type === tp).map(f => `<div class="row" data-fx="${f.id}"><div class="tx2">${esc(f.name)}<small>${tp === 'in' ? 'הכנסה' : CATMAP[f.cat || 'other'].name}${f.day ? ` · בערך ב־${f.day} לחודש` : ''}${f.match ? ` · מזוהה לפי "${esc(f.match)}"` : ''}</small></div><b class="${tp === 'in' ? 'pos' : 'neg'}" style="direction:ltr">${money(tp === 'in' ? +f.amount : -f.amount)}</b></div>`).join('')).join('') : '<div class="empty" style="padding:10px">עוד לא הוגדרו. מוסיפים כאן את מה שנכנס ויוצא כל חודש בערך באותו סכום.</div>'}
       <div class="btns"><button class="btn g" data-addfx="in">+ הכנסה</button><button class="btn r" data-addfx="out">+ הוצאה</button></div>
+      <button class="btn" id="sgFind" style="width:100%;margin-top:8px">חיפוש חיובים חוזרים בתנועות</button>
     </div>
     <div class="card"><h3>הלוואות ומשכנתא <span class="r">${(K.loans || []).length ? money(loansTotals().mon) + ' לחודש' : ''}</span></h3>
       ${(K.loans || []).length ? K.loans.map(l => `<div class="row" data-ln="${l.id}"><div class="tx2">${esc(l.name)}<small>${LOAN_KIND[l.kind]}${l.lender ? ' · ' + esc(l.lender) : ''}${l.rate != null ? ' · ' + l.rate + '%' : ''}${l.payLeft ? ' · נשארו ' + l.payLeft + ' תשלומים' : ''}</small></div><div style="text-align:left"><b style="direction:ltr;display:block">${money(myMonthly(l))}</b><small style="direction:ltr;color:#6a7a8c">${l.partner ? 'מתוך ' + money(l.monthly) + ' · ' : ''}יתרה ${money(l.balance)}</small></div></div>`).join('') : '<p style="font-size:14px;color:#4a5a6c;margin:0 0 6px">מצלמים או מעלים דוח יתרות של המשכנתא, לוח סילוקין או אישור יתרת הלוואה – והמערכת שואבת: יתרה, תשלום חודשי, ריבית, כמה תשלומים נשארו ומסלולים.</p>'}
@@ -1694,6 +1773,7 @@ function renderSet(){
   });
   el.querySelector('#sExp').onclick = exportData;
   el.querySelector('#sWz').onclick = openWizard;
+  el.querySelector('#sgFind').onclick = () => suggestFixedModal();
   el.querySelector('#ccAdd').onclick = () => editCard(null);
   el.querySelectorAll('[data-cc]').forEach(r => r.onclick = () => editCard(r.dataset.cc));
   el.querySelector('#lnDoc').onclick = () => { if (!aiKey()) toast('לקבצי PDF וצילומים צריך מפתח Gemini (למטה) – לוח סילוקין באקסל עובד גם בלי'); $('#fileIn').click(); };
