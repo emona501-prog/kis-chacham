@@ -162,8 +162,9 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '6.1';
+const VERSION = '6.2';
 const WHATSNEW = [
+  'קנייה שמסיימים בסל חכם נרשמת כאן לבד – במזומן או בכרטיס, לפי מה שסימנתם',
   'אפליקציית אנדרואיד: כל תשלום בארנק של הטלפון נרשם לבד',
   'הודעת SMS מחברת האשראי: משתפים אותה לכיס חכם והעסקה נרשמת לבד',
   'קניות במזומן שרושמים יורדות מתקציב הקניות במזומן – בלי לספור פעמיים',
@@ -2097,6 +2098,15 @@ function notifParse(n){
   return {desc, amt: refund ? amt : -amt, d: n.time ? ymd(new Date(n.time)) : ymd(new Date()), pay: 'card', card4: c4, cat: categorize(desc, refund ? amt : -amt, '', 'card')};
 }
 // נקרא כשאפליקציית האנדרואיד נפתחת / חוזרת: רושם לבד את כל הקניות שהגיעו בהתראות
+// קנייה שהגיעה מסל חכם (עם שם החנות מהקבלה) וגם נרשמה מהתראת הארנק – משאירים רק את של סל חכם
+function dedupeSal(){
+  const now = Date.now(); let n = 0;
+  for (const s1 of K.tx.filter(t => t.sal && t.inCard)){
+    const d = K.tx.find(t => t.nid && t.manual && t.inCard && !t.sal && Math.abs(t.amt - s1.amt) < 0.01 && Math.abs(new Date(t.d) - new Date(s1.d)) <= 864e5);
+    if (d){ K.tx = K.tx.filter(t => t !== d); K.tomb[d.id] = now; if (!s1.card4 && d.card4) s1.card4 = d.card4; n++; }
+  }
+  return n;
+}
 window.kisNativeTick = function(){
   if (!window.KisNative || !K) return;
   let list = []; try { list = JSON.parse(KisNative.pending() || '[]'); } catch(_) { return; }
@@ -2107,7 +2117,7 @@ window.kisNativeTick = function(){
     const x = notifParse(n); if (!x) continue;
     const src = x.card4 && c4map()[x.card4] || (/מקס|max/i.test(n.title + n.text) ? 'max' : /כאל|cal/i.test(n.title + n.text) ? 'cal' : 'card');
     // אותה קנייה שכבר נרשמה (למשל גם מהארנק וגם ב־SMS) – לא פעמיים
-    if (K.tx.some(t => t.manual && t.inCard && Math.abs(t.amt - x.amt) < 0.01 && t.d === x.d && (t.desc === x.desc || t.nid))) continue;
+    if (K.tx.some(t => t.manual && t.inCard && Math.abs(t.amt - x.amt) < 0.01 && t.d === x.d && (t.desc === x.desc || t.nid || t.sal))) continue;
     const t = {id: 'm' + uid(), nid: n.id, d: x.d, desc: x.desc, amt: x.amt, src, card4: x.card4 || undefined, manual: true, inBank: false, inCard: true, cat: x.cat, note: 'נרשם אוטומטית מהתראה', imp: '', mt: now};
     K.tx.push(t); added.push(t);
   }
@@ -2599,7 +2609,7 @@ async function syncNow(manual){
       if (!c.ok) throw new Error(c.err); K.sync.rev = c.rev; K.sync.dirty = false;
     } else {
       if (!g.ok) throw new Error(g.err);
-      if (!g.same){ mergeIn(JSON.parse(g.data)); K.sync.rev = g.rev; renderAll(); }
+      if (!g.same){ mergeIn(JSON.parse(g.data)); K.sync.rev = g.rev; if (dedupeSal()) K.sync.dirty = true; renderAll(); }
       for (let i = 0; K.sync.dirty && i < 4; i++){
         const p = await syncApi({a: 'put', code, base: K.sync.rev || 0, data: payload()});
         if (p.ok){ K.sync.rev = p.rev; K.sync.dirty = false; break; }
