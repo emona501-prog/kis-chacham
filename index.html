@@ -161,7 +161,7 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '5.1';
+const VERSION = '5.2';
 const WHATSNEW = [
   'הלוואות ומשכנתא: המערכת משווה למה שיורד בפועל מהבנק – מזהה ערב/שותף שמשלם חלק, ותשלומי הלוואה שעוד לא הוגדרו',
   'מסך הבית אומר כמה מותר לבזבז עד סוף המחזור בלי לחרוג – או כמה חסר',
@@ -217,7 +217,7 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const pad = n => String(n).padStart(2, '0');
 const ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
-const money = (n, sign) => { const v = Math.round(n || 0); const s = Math.abs(v).toLocaleString('he-IL'); return (v < 0 ? '-' : (sign && v > 0 ? '+' : '')) + s + ' ₪'; };
+const money = (n, sign) => { const v = Math.round(n || 0); const s = Math.abs(v).toLocaleString('he-IL'); return (v < 0 ? '\u200E-' : (sign && v > 0 ? '\u200E+' : '')) + s + ' ₪'; }; // סימן LRM – כדי שהמינוס יופיע לפני המספר גם בתוך טקסט עברי
 const HEB_M = ['ינואר','פברואר','מרץ','אפריל','מאי','יוני','יולי','אוגוסט','ספטמבר','אוקטובר','נובמבר','דצמבר'];
 
 /* ---------- קטגוריות ---------- */
@@ -1786,6 +1786,7 @@ function bindHome(el){
   el.querySelectorAll('[data-asg]').forEach(b => b.onclick = e => { e.stopPropagation(); const [c4, s] = b.dataset.asg.split('|'); assignCard(c4, s); });
   const sgc = el.querySelector('#sgCard'); if (sgc) sgc.onclick = () => suggestFixedModal();
   const hc = el.querySelector('#heroCalc'); if (hc) hc.onclick = () => { const b = budgetFor(curKey), fx = fixedTotals(), co = cashOutlook(curKey);
+    const mc2 = co && co.bal < 0 ? (+K.goal.minusCut || 0) : 0, bl2 = co && co.bal < 0 && !b.actual ? b.left + b.save - mc2 : b.left;
     modal(`<div class="sb"><h3>איך זה מחושב</h3>
       ${co ? `<h4 style="margin:4px 0 6px">1. מה קורה בבנק עד סוף החודש</h4>
       <div class="kv"><span>יתרה בבנק (נכון ל־${fmtD(co.balDate)})</span><span class="${co.bal < 0 ? 'neg' : ''}">${money(co.bal)}</span></div>
@@ -1803,11 +1804,11 @@ function bindHome(el){
       ${b.actual ? `<p style="font-size:14.5px;line-height:1.6;margin-top:0">זה חודש שכבר נגמר, אז החשבון פשוט: <b>כמה נכנס לבנק פחות כמה יצא</b> (כולל כרטיסי האשראי).</p>` : ''}
       <div class="kv"><span>הכנסות החודש ${b.actual ? '(נכנס בפועל)' : b.st.inc >= b.expInc ? '(מה שנכנס בפועל)' : b.incCapped ? `(לפי הממוצע בפועל של ${b.ih.months} החודשים האחרונים)` : '(לפי ההכנסות הקבועות)'}</span><span class="pos">${money(b.income)}</span></div>
       ${b.incCapped && !b.actual ? `<div class="tip" style="background:#fff6e5;border-color:#f0c36d">בשאלון הוגדרו הכנסות קבועות של <b>${money(fx.inc)}</b> בחודש, אבל בפועל נכנסו בממוצע <b>${money(b.ih.avg)}</b> (בלי העברות וביט). החישוב לפי מה שנכנס בפועל. כדאי לעדכן את ההכנסות בשאלון.</div>` : ''}
-      ${b.actual ? `<div class="kv"><span>פחות כל ההוצאות (בנק + אשראי)</span><span class="neg">${money(-b.varSpent)}</span></div>` : `<div class="kv"><span>פחות חיסכון מתוכנן (${K.goal.savePct}%)</span><span>${money(-b.save)}</span></div>
+      ${b.actual ? `<div class="kv"><span>פחות כל ההוצאות (בנק + אשראי)</span><span class="neg">${money(-b.varSpent)}</span></div>` : `${co && co.bal < 0 ? `<div class="kv"><span>פחות יעד הקטנת המינוס</span><span>${money(-(+K.goal.minusCut || 0))}</span></div>` : `<div class="kv"><span>פחות חיסכון מתוכנן (${K.goal.savePct}%)</span><span>${money(-b.save)}</span></div>`}
       <div class="kv"><span>פחות הוצאות שכבר יצאו</span><span class="neg">${money(-b.varSpent)}</span></div>
       <div class="kv"><span>פחות הוצאות קבועות שעוד ירדו החודש</span><span class="neg">${money(-b.fixedLeft)}</span></div>`}
-      <div class="kv" style="border-top:2px solid #e3e9f0;margin-top:6px;padding-top:10px"><span><b>${b.actual ? (b.left >= 0 ? 'עודף בחודש' : 'גירעון בחודש') : b.left >= 0 ? 'נשאר בתקציב' : 'חריגה מהתקציב'}</b></span><span class="${b.left < 0 ? 'neg' : 'pos'}">${money(b.left)}</span></div>
-      ${co ? `<div class="tip" style="margin-top:12px">במסך הבית מוצג <b>הנמוך מבין השניים</b> (${money(Math.min(co.end, b.left))}). גם אם החודש נכנס יותר ממה שיצא – אי אפשר להוציא כסף שהבנק לא מאפשר.</div>` : ''}
+      <div class="kv" style="border-top:2px solid #e3e9f0;margin-top:6px;padding-top:10px"><span><b>${b.actual ? (b.left >= 0 ? 'עודף בחודש' : 'גירעון בחודש') : bl2 >= 0 ? 'נשאר בתקציב' : 'חריגה מהתקציב'}</b></span><span class="${bl2 < 0 ? 'neg' : 'pos'}">${money(bl2)}</span></div>
+      ${co ? `<div class="tip" style="margin-top:12px">במסך הבית מוצג <b>הנמוך מבין השניים</b> (${money(Math.min(co.end - mc2, bl2))}). גם אם החודש נכנס יותר ממה שיצא – אי אפשר להוציא כסף שהבנק לא מאפשר.</div>` : ''}
       ${!co ? `<div class="tip" style="margin-top:12px"><b>למה זה לא כמו המינוס בבנק?</b><br>המספר כאן הוא רק <b>החודש הזה</b> – כמה החשבון ירד או עלה בו. המינוס בבנק (${K.acct.balance != null ? money(K.acct.balance) : ''}) הוא <b>הסכום המצטבר</b> של כל החודשים עד היום. כל חודש בגירעון מוסיף עליו, וכדי לצאת ממנו צריכים חודשים שבהם נכנס יותר ממה שיוצא.</div>` : ''}
       <p style="font-size:14px;color:#4a5a6c">${co || b.actual ? '' : 'זה <b>לא</b> היתרה בבנק – זה החשבון של החודש הזה בלבד: כמה נכנס מול כמה יצא. כדי לחשב גם לפי הבנק – מעדכנים יתרה ומסגרת.'} ${!K.prof.done || !K.fixed.length ? '<br><b>כדי שזה יהיה מדויק:</b> ממלאים את שאלון ההיכרות (הכנסות והוצאות קבועות).' : ''}</p></div>
       <div class="sf"><div class="btns">${!K.prof.done ? '<button class="btn p" id="hcWz">לשאלון</button>' : ''}<button class="btn" data-close>סגירה</button></div></div>`, ov => { const w = ov.querySelector('#hcWz'); if (w) w.onclick = () => { closeModal(); setTimeout(openWizard, 150); }; }); };
@@ -2294,9 +2295,9 @@ function renderSet(){
     </div>
     <div class="card"><h3>החשבון והיעדים</h3>
       <label class="f">חשבונות בנק</label>
-      ${allAccts().map(a => `<div class="row" data-ac="${a.id}"><div class="tx2">${esc(acctName(a))}<small>${a.balance != null ? 'יתרה ' + money(a.balance) : 'יתרה לא ידועה'}${a.frame ? ' · מסגרת ' + money(a.frame) : ''}</small></div><b style="color:#2f6fa3">עריכה</b></div>`).join('')}
+      ${allAccts().map(a => `<div class="row" data-ac="${a.id}"><div class="tx2">${esc(acctName(a))}<small>${a.balance != null ? (a.balance < 0 ? `<span style="color:#c0392b;font-weight:700">מינוס ${money(-a.balance)}</span>` : 'יתרה ' + money(a.balance)) : 'יתרה לא ידועה'}${a.frame ? ' · מסגרת ' + money(a.frame) : ''}</small></div><b style="color:#2f6fa3">עריכה</b></div>`).join('')}
       <button class="btn" id="acAdd" style="width:100%;margin-top:6px">+ חשבון בנק נוסף</button>
-      <label class="f">כמה אחוז מההכנסה לחסוך כל חודש</label><input class="in" id="sSave" inputmode="numeric" style="direction:ltr" value="${K.goal.savePct}">
+      <label class="f">כמה אחוז מההכנסה לחסוך כל חודש</label><small style="color:#6a7a8c;display:block;margin:-2px 0 6px;line-height:1.5">יעד חיסכון (לא מעשרות). כשהחשבון במינוס הוא לא נספר – במקומו נשמר "יעד הקטנת המינוס" שבמסך הבית.</small><input class="in" id="sSave" inputmode="numeric" style="direction:ltr" value="${K.goal.savePct}">
       <label class="f">החודש מתחיל ב־ (יום בחודש – למשל יום המשכורת)</label><input class="in" id="sCycle" inputmode="numeric" style="direction:ltr" value="${K.cfg.cycleDay}">
     </div>
     <div class="card"><h3>חשבון משותף</h3>
