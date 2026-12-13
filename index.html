@@ -162,8 +162,10 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '5.8';
+const VERSION = '5.9';
 const WHATSNEW = [
+  'הודעת SMS מחברת האשראי: משתפים אותה לכיס חכם והעסקה נרשמת לבד',
+  'קניות במזומן שרושמים יורדות מתקציב הקניות במזומן – בלי לספור פעמיים',
   'בהגדרות: ההכנסות וההוצאות הקבועות בלשוניות נפתחות',
   'גיבוי וייצוא: בחירה בין שמירה בטלפון לשיתוף',
   'תובנות לחודש: לוחצים על תובנה ומגיעים ישר לפרטים – עסקאות בתשלומים, קטגוריה, כרטיס או מצב הבנק',
@@ -1631,7 +1633,7 @@ function statDetail(kind, key){
     // אולי כפול: שתי הוצאות קבועות של אותו בית עסק (שם דומה) או עם אותו זיהוי
     const w1 = f => mkey(f.match || f.name).split(' ')[0] || '';
     const dupOf = f => left.find(g => g !== f && (mkey(f.name) === mkey(g.name) || (f.match && g.match && (f.match === g.match || (f.match.length > 5 && fmatch(g.name, f.match) && g.match.length > 5 && fmatch(f.name, g.match))))));
-    body = (lp.loanLeft ? line('משכנתא והלוואות', lp.loanLeft, 'לפי מה שיורד מהבנק כל חודש') : '') + '<small style="color:#6a7a8c;display:block;margin:4px 0">לוחצים על הוצאה כדי לתקן או למחוק (למשל אם היא מופיעה פעמיים – מהשאלון וגם מהוראות הקבע)</small>' + left.map(f => line(f.name, +f.amount, `${CATMAP[f.cat] ? CATMAP[f.cat].name : ''}${f.cash ? ' · במזומן' : ''}${f.var ? ' · משתנה (ממוצע)' : ''}${f.day ? ' · בערך ב־' + f.day : ''} · ${f.wz || f.wzx ? 'מהשאלון' : f.cash ? 'מזומן' : f.match ? 'הוראת קבע / חיוב חוזר' : 'נוספה ידנית'}${dupOf(f) ? ' · <b style="color:#c0392b">אולי כפול – גם "' + esc(dupOf(f).name) + '"</b>' : ''}`, `data-fxe="${f.id}"`)).join('') || '<p style="color:#8a97a6">כל הקבועות כבר ירדו החודש</p>';
+    body = (lp.loanLeft ? line('משכנתא והלוואות', lp.loanLeft, 'לפי מה שיורד מהבנק כל חודש') : '') + '<small style="color:#6a7a8c;display:block;margin:4px 0">לוחצים על הוצאה כדי לתקן או למחוק (למשל אם היא מופיעה פעמיים – מהשאלון וגם מהוראות הקבע)</small>' + left.map(f => line(f.name, f.cash && f.cat !== 'save' ? cashEnvelope(key).leftFor(f) : +f.amount, `${CATMAP[f.cat] ? CATMAP[f.cat].name : ''}${f.cash ? (f.cat !== 'save' && cashEnvelope(key).spent ? ` · במזומן – נשאר מתוך ${money(f.amount)} (כבר רשמת ${money(Math.min(f.amount, cashEnvelope(key).spent))})` : ' · במזומן') : ''}${f.var ? ' · משתנה (ממוצע)' : ''}${f.day ? ' · בערך ב־' + f.day : ''} · ${f.wz || f.wzx ? 'מהשאלון' : f.cash ? 'מזומן' : f.match ? 'הוראת קבע / חיוב חוזר' : 'נוספה ידנית'}${dupOf(f) ? ' · <b style="color:#c0392b">אולי כפול – גם "' + esc(dupOf(f).name) + '"</b>' : ''}`, `data-fxe="${f.id}"`)).join('') || '<p style="color:#8a97a6">כל הקבועות כבר ירדו החודש</p>';
     body += `<div class="kv" style="font-weight:700"><span>סה"כ</span><span>${money(b.fixedLeft)}</span></div>`;
   }
   modal(`<div class="sb"><h3>${title}</h3>${body}</div><div class="sf"><div class="btns">${kind !== 'fix' ? `<button class="btn" id="sdAll">לכל התנועות</button>` : ''}<button class="btn p" data-close>סגירה</button></div></div>`, ov => {
@@ -1644,12 +1646,22 @@ function statDetail(kind, key){
   });
 }
 // התמונה בבנק: כמה מקום יש עד המסגרת בסוף החודש – אחרי חיובי אשראי שעוד ירדו, הכנסות וקבועות שעוד יבואו
+// מעטפת מזומן: קניות במזומן שרשמתם החודש יורדות מ"קניות לבית במזומן" – כדי לא לספור אותן פעמיים
+function cashEnvelope(key){
+  const spent = -K.tx.filter(t => t.manual && !t.inBank && !t.inCard && t.amt < 0 && txCycle(t) === key).reduce((a, t) => a + t.amt, 0);
+  const env = K.fixed.filter(f => f.type === 'out' && f.cash && f.cat !== 'save'), total = env.reduce((a, f) => a + (+f.amount || 0), 0);
+  let rest = spent;
+  const used = new Map(env.map(f => { const u = Math.min(+f.amount || 0, rest); rest -= u; return [f.id, u]; }));
+  return {spent, total, leftFor: f => Math.max(0, (+f.amount || 0) - (used.get(f.id) || 0))};
+}
 // מה עוד יירד החודש: קבועות שלא ירדו (עם/בלי מזומן) + משכנתא והלוואות לפי מה שיורד בפועל
 function leftPicture(key){
   const cyc = K.tx.filter(t => txCycle(t) === key && t.amt < 0);
   const ls = K.loans || [], hasLoans = ls.length > 0;
   const open = K.fixed.filter(f => f.type === 'out' && !['mort','loan','car'].includes(f.wz) && (f.cash || !cyc.some(t => fmatch(t.desc, f.match))));
-  const nonLoanBank = open.filter(f => !f.cash).reduce((a, f) => a + (+f.amount || 0), 0), nonLoanAll = open.reduce((a, f) => a + (+f.amount || 0), 0);
+  const cashLeft = cashEnvelope(key);
+  const amtOf = f => f.cash && f.cat !== 'save' ? cashLeft.leftFor(f) : (+f.amount || 0);
+  const nonLoanBank = open.filter(f => !f.cash).reduce((a, f) => a + amtOf(f), 0), nonLoanAll = open.reduce((a, f) => a + amtOf(f), 0);
   // הלוואות ומשכנתא: הגבוה מבין מה שהוגדר לבין מה שיורד מהבנק בממוצע (כל התשלום יוצא מהחשבון, גם אם שותף מחזיר חלק)
   const defined = hasLoans ? ls.reduce((a, l) => a + myMonthly(l), 0) : K.fixed.filter(f => f.type === 'out' && ['mort','loan','car'].includes(f.wz)).reduce((a, f) => a + (+f.amount || 0), 0);
   const prev = [...new Set(K.tx.filter(t => t.src === 'bank').map(t => txCycle(t)))].filter(k => k < key).sort().slice(-3);
@@ -2067,8 +2079,24 @@ async function qParseAI(text){
   }
   return null;
 }
+// הודעת SMS / התראה מחברת האשראי ("אושרה עסקה בכרטיס המסתיים ב-9329 בסך 64.00 ש"ח ב-מכולת…")
+function smsParse(text){
+  const t = String(text || '').replace(/\s+/g, ' ');
+  if (!/עסק|חיוב|רכישה|אושר|בכרטיס|כרטיס/.test(t)) return null;
+  const am = t.match(/(?:בסך|סך|סכום|על סך|בסכום)\s*:?\s*([\d,]+(?:\.\d+)?)/) || t.match(/([\d,]+(?:\.\d+)?)\s*(?:ש"ח|ש״ח|₪|שח|ILS)/) || t.match(/(?:₪|ILS)\s*([\d,]+(?:\.\d+)?)/);
+  if (!am) return null;
+  const amt = parseNum(am[1]); if (!amt) return null;
+  const c4 = (t.match(/(?:המסתיים|שמסתיים|מסתיים)\s*(?:ב-?|בספרות)?\s*(\d{4})/) || t.match(/כרטיס[^\d]{0,25}(\d{4})\b/) || [])[1] || '';
+  let desc = (t.match(/(?:בבית העסק|בבית עסק|אצל|ב-(?!\s*\d))\s*([^\d,.\n][^,.\n]{1,39}?)(?:\s+(?:בתאריך|ביום|בסך|סך|לפרטים|ב-\d|בכרטיס)|[,.]|$)/) || [])[1] || '';
+  desc = normDesc(desc.replace(/^ב-?/, '').replace(/\d{1,2}[\/.]\d{1,2}.*/, '')).trim() || 'רכישה בכרטיס';
+  const dm = t.match(/(?:^|[^\d.,])(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?(?![\d.])/);
+  let d = ymd(new Date()); if (dm && +dm[2] >= 1 && +dm[2] <= 12 && +dm[1] >= 1 && +dm[1] <= 31){ const y = dm[3] ? (dm[3].length === 2 ? '20' + dm[3] : dm[3]) : new Date().getFullYear(); const x = `${y}-${pad(+dm[2])}-${pad(+dm[1])}`; if (x <= ymd(new Date()) && /^\d{4}-\d\d-\d\d$/.test(x)) d = x; }
+  const refund = /זיכוי|החזר|בוטל/.test(t);
+  return {desc, amt: refund ? amt : -amt, d, pay: 'card', card4: c4, cat: categorize(desc, refund ? amt : -amt, '', 'card')};
+}
 async function quickText(text){
   text = String(text || '').trim(); if (!text) return;
+  const sm = smsParse(text); if (sm && !/\n.*\n/.test(text)) return qReview([sm]);
   const parts = qSplit(text);
   let items = parts.map(qParseOne);
   const failed = items.some(x => !x);
@@ -2098,7 +2126,7 @@ function qReview(items, partial){
       for (const x of items){
         const a = x._a ?? Math.abs(x.amt); if (!a) continue;
         const amt = (x._t || (x.amt > 0 ? 'in' : 'out')) === 'in' ? a : -a, bank = x.pay === 'bank';
-        K.tx.push({id: 'm' + uid(), d: x.d, desc: x.desc, amt, src: bank ? 'bank' : x.pay === 'card' ? 'card' : 'other', manual: true, inBank: bank, inCard: x.pay === 'card', cat: x.cat, note: 'נוסף בכתיבה מהירה', imp: '', mt: now});
+        K.tx.push({id: 'm' + uid(), d: x.d, desc: x.desc, amt, src: bank ? 'bank' : x.pay === 'card' ? 'card' : 'other', card4: x.card4 || undefined, manual: true, inBank: bank, inCard: x.pay === 'card', cat: x.cat, note: x.card4 ? 'מהודעת SMS' : 'נוסף בכתיבה מהירה', imp: '', mt: now});
         if (bank && K.acct.balance != null && (!K.acct.balDate || x.d >= K.acct.balDate)) balCh += amt;
         // לומדים: בית העסק הזה שייך לקטגוריה שנבחרה
         const k = mkey(x.desc); if (k && x.cat !== categorize(x.desc, amt, '', 'card')) K.rules[k] = {cat: x.cat, mt: now};
@@ -2607,6 +2635,10 @@ whatsNew();
 if (K.sync && K.sync.code) setTimeout(syncNow, 1200);
 setTimeout(checkUpdate, 2500);
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'}).catch(() => {});
+
+// שיתוף לאפליקציה (מהודעת SMS / התראה): ‎?text=...
+try { const sp = new URLSearchParams(location.search), st = [sp.get('title'), sp.get('text'), sp.get('url')].filter(Boolean).join(' ');
+  if (st){ history.replaceState(null, '', location.pathname); setTimeout(() => quickText(st), 600); } } catch(_) {}
 </script>
 </body>
 </html>
