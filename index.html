@@ -158,8 +158,10 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '1.7';
+const VERSION = '1.8';
 const WHATSNEW = [
+  'כמה מסמכים שונים בבת אחת (משכנתא, הלוואות, תנועות) – כל אחד נכנס למקום שלו',
+  'עדכון הלוואה קיימת ממסמך חדש, בלי כפילות',
   'עדכון מהיר מצילום מסך: רק היתרה, או התנועות של השבוע האחרון',
   'הוספת תנועה ידנית – הפקדה, הכנסה או הוצאה במזומן, עם עדכון היתרה בבנק',
   'קריאת צילומי מסך מאפליקציות הבנק ומקס/כאל – כמה צילומים יחד, בלי כפילויות',
@@ -488,6 +490,7 @@ const AI_PROMPT = `זה מסמך כספי ישראלי: דף חשבון בנק, 
 ייתכן שאלה צילומי מסך מאפליקציה או מאתר (של הבנק, מקס, כאל וכו'), כמה צילומים ברצף של אותו דף: חבר אותם לרשימה אחת, ותנועה שמופיעה בשני צילומים (בגלל גלילה) העתק פעם אחת בלבד.
 אם בצילום אין שנה בתאריך – השתמש בשנה האחרונה כך שהתאריך לא יהיה אחרי היום (${new Date().toLocaleDateString('he-IL')}). "היום"/"אתמול" – לפי התאריך של היום.
 אם הצילומים מגיעים ממקורות שונים (למשל בנק וכרטיס), סמן בכל שורה "source" משלה (bank/max/cal/isra/card). התעלם מכפתורים, פרסומות ותפריטים.
+אם התמונות/הקבצים כוללים כמה מסמכים מסוגים שונים (למשל צילום משכנתא + צילום הלוואה + צילום תנועות בנק) – החזר {"documents":[...]} כשכל איבר הוא אחד מהמבנים למעלה עם doc_type משלו. כל הלוואה או מסלול-הלוואה נפרד = איבר loan נפרד; משכנתא עם כמה מסלולים = איבר loan אחד עם tracks.
 אם בצילום רואים רק את יתרת החשבון (בלי רשימת תנועות) – החזר doc_type statement עם rows ריק, balance = היתרה (מינוס עם סימן -), frame אם מופיעה מסגרת, ו-balance_date = התאריך שמופיע או היום.`;
 async function filePart(file){
   let blob = file, mime = file.type || (/\.pdf$/i.test(file.name) ? 'application/pdf' : 'image/jpeg');
@@ -518,19 +521,28 @@ async function readAiFile(fileOrList){
         const j = await r.json();
         if (j.error){ lastErr = new Error(j.error.message || 'ai'); if (/high demand|overloaded|unavailable|429|503/i.test(j.error.message || '') && attempt === 0){ await new Promise(s => setTimeout(s, 2500)); continue; } break; }
         const txt = (j.candidates && j.candidates[0] && j.candidates[0].content.parts.map(p => p.text || '').join('')) || '{}';
-        const o = JSON.parse(txt.replace(/^```json|```$/g, ''));
-        if (o.doc_type === 'loan') return {tables: [], loan: normLoan(o, 'doc')};
-        if (o.doc_type === 'payslip') return {tables: [], payslip: o};
+        const o0 = JSON.parse(txt.replace(/^```json|```$/g, ''));
+        const list = Array.isArray(o0.documents) ? o0.documents : Array.isArray(o0) ? o0 : [o0];
+        const out = {tables: [], loans: [], payslips: [], frame: null, balance: null, balDate: null};
+        for (const o of list){
+          if (o.doc_type === 'loan'){ out.loans.push(normLoan(o, 'doc')); continue; }
+          if (o.doc_type === 'payslip'){ out.payslips.push(o); continue; }
+          const st = stmtFrom(o, file);
+          out.tables.push(...st.tables); if (st.frame) out.frame = st.frame; if (st.balance != null){ out.balance = st.balance; out.balDate = st.balDate; }
+        }
+        return out;
+      } catch(e){ lastErr = e; }
+    }
+  }
+  throw lastErr || new Error('ai');
+}
+function stmtFrom(o, file){
         let src = o.source || 'bank'; if (!SRC_NAME[src]) src = 'card';
         const nameSrc = detectSource('', file.name, null); if ((nameSrc === 'max' || nameSrc === 'cal') && src !== 'bank') src = nameSrc;
         const today = ymd(new Date());
         const rows = (o.rows || []).map(x => { let d = parseDateAny(x.date); if (d && d > today){ const y = +d.slice(0, 4) - 1; d = y + d.slice(4); } return {d, desc: normDesc(x.desc), amt: +parseNum(x.amount), chg: parseDateAny(x.charge_date), bal: x.balance == null ? null : +parseNum(x.balance), notes: normDesc(x.notes), card4: String(x.card4 || '').slice(-4), hint: '', src: SRC_NAME[x.source] ? x.source : src}; }).filter(x => x.d && isFinite(x.amt) && x.amt);
         const bySrc = {}; for (const r of rows) (bySrc[r.src] = bySrc[r.src] || []).push(r);
         return {tables: Object.entries(bySrc).map(([sr, rr]) => ({src: sr, rows: rr, ai: true, title: o.bank_name || ''})), frame: o.frame ? Math.abs(+o.frame) : null, balance: o.balance, balDate: parseDateAny(o.balance_date)};
-      } catch(e){ lastErr = e; }
-    }
-  }
-  throw lastErr || new Error('ai');
 }
 
 /* ---------- ייבוא ---------- */
@@ -554,7 +566,7 @@ function buildTx(table, impId){
 }
 function hashStr(s){ let h1 = 0xdeadbeef, h2 = 0x41c6ce57; for (let i = 0; i < s.length; i++){ const c = s.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); } h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909); h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909); return (h2 >>> 0).toString(36) + (h1 >>> 0).toString(36); }
 function openImport(){
-  modal(`<div class="sb"><h3>ייבוא דף בנק או פירוט אשראי</h3>
+  modal(`<div class="sb"><h3>ייבוא קבצים ומסמכים</h3><p style="margin-top:0;font-size:14.5px;color:#4a5a6c">זורקים כאן הכול – דפי בנק, אשראי, צילומי מסך, משכנתא, הלוואות, תלושים. המערכת מזהה כל מסמך ומכניסה אותו למקום הנכון.</p>
     <div class="drop" id="dropBox"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#2f6fa3" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 18v-6M9 15l3 3 3-3"/></svg><b>בחירת קבצים</b>אקסל, CSV, PDF או צילומי מסך – בנק, מקס, כאל, משכנתא, הלוואות, תלוש<br><small>אפשר לבחור כמה קבצים יחד (למשל 3 חודשים)</small></div>
     <button class="btn" id="quImp" style="width:100%;margin-top:10px">עדכון מהיר: צילום של היתרה או של התנועות האחרונות</button>
     <div class="tip" style="margin-top:12px"><b>איך מורידים את הקובץ:</b><br>
@@ -594,8 +606,12 @@ async function processFiles(files){
       const isAi = u.length > 1 || /\.pdf$/i.test(f.name) || isImg(f) || f.type === 'application/pdf';
       const r = isAi ? await readAiFile(u) : await readSheetFile(f);
       if (u.length > 1) f._label = label;
-      if (r.loan){ docs.push({file: f.name, loan: r.loan}); continue; }
-      if (r.payslip){ docs.push({file: f.name, payslip: r.payslip}); continue; }
+      const fl = f._label || (u.length > 1 ? label : f.name);
+      if (r.loan) docs.push({file: fl, loan: r.loan});
+      for (const l of r.loans || []) docs.push({file: fl, loan: l});
+      for (const p of r.payslips || []) docs.push({file: fl, payslip: p});
+      if (u.length > 1) f._label = label;
+      if ((r.loan || (r.loans || []).length || (r.payslips || []).length) && !r.tables.length && r.balance == null) continue;
       if (r.frame) frame = r.frame;
       if (r.balance != null && isFinite(+parseNum(r.balance))) balInfo = {balance: +parseNum(r.balance), balDate: r.balDate || ymd(new Date())};
       for (const t of r.tables) res.push(Object.assign(t, {file: f._label || f.name}));
@@ -606,7 +622,7 @@ async function processFiles(files){
     }
   }
   busy(false);
-  if (docs.length && !res.length){ reviewDocs(docs); return; }
+  if (docs.length && !res.length && !balInfo){ reviewDocs(docs); return; }
   if (docs.length) pendingDocs = docs;
   reviewImport(res, frame, balInfo);
 }
@@ -745,6 +761,7 @@ function editLoan(L, isNew, file, after){
   const f = (k, lbl, ph) => `<label class="f">${lbl}</label><input class="in" data-l="${k}" inputmode="decimal" style="direction:ltr" value="${L[k] ?? ''}" placeholder="${ph || ''}">`;
   modal(`<div class="sb"><h3>${isNew ? (file ? 'נקרא מהמסמך' : 'הלוואה / משכנתא חדשה') : esc(L.name)}</h3>
     ${file ? `<p style="color:#6a7a8c;font-size:14px;margin-top:0">${esc(file)} – בדקו שהפרטים נכונים ותקנו אם צריך.</p>` : ''}
+    ${isNew && (K.loans || []).length ? (() => { const best = bestLoanMatch(L); return `<label class="f">זה עדכון של הלוואה שכבר קיימת?</label><select class="in" id="lnTarget"><option value="">לא – הלוואה חדשה</option>${K.loans.map(x => `<option value="${x.id}"${best === x ? ' selected' : ''}>לעדכן: ${esc(x.name)}${x.lender ? ' (' + esc(x.lender) + ')' : ''} · יתרה ${money(x.balance)}</option>`).join('')}</select>`; })() : ''}
     <label class="f">סוג</label><select class="in" data-l="kind">${Object.entries(LOAN_KIND).map(([k, n]) => `<option value="${k}"${k === L.kind ? ' selected' : ''}>${n}</option>`).join('')}</select>
     <label class="f">שם / תיאור</label><input class="in" data-l="name" value="${esc(L.name)}" placeholder="למשל: משכנתא על הדירה">
     <label class="f">מלווה (בנק / חברה)</label><input class="in" data-l="lender" value="${esc(L.lender)}" placeholder="למשל: מזרחי טפחות">
@@ -758,12 +775,29 @@ function editLoan(L, isNew, file, after){
       if (!L.name) L.name = LOAN_KIND[L.kind];
       L.mt = Date.now();
       K.loans = K.loans || [];
-      if (!K.loans.includes(L)){ const same = K.loans.findIndex(x => x.kind === L.kind && x.lender === L.lender && x.name === L.name); if (same >= 0){ L.id = K.loans[same].id; K.loans[same] = L; } else K.loans.push(L); }
+      const tg = ov.querySelector('#lnTarget');
+      if (!K.loans.includes(L)){
+        const same = tg ? K.loans.findIndex(x => x.id === tg.value) : -1;
+        if (same >= 0){ const old = K.loans[same]; L.id = old.id; if (!L.tracks.length && old.tracks) L.tracks = old.tracks; for (const k of ['rate','payLeft','end','day','orig','lender']) if (L[k] == null || L[k] === '' || L[k] === 0) L[k] = old[k]; K.loans[same] = L; }
+        else K.loans.push(L);
+      }
       save(); closeModal(); renderAll(); toast('נשמר'); if (after) after();
     };
     const sk = ov.querySelector('#lnSkip'); if (sk) sk.onclick = () => { closeModal(); if (after) after(); };
     const dl = ov.querySelector('#lnDel'); if (dl) dl.onclick = () => { if (!confirm('למחוק?')) return; K.loans = K.loans.filter(x => x !== L); K.tomb['l:' + L.id] = Date.now(); save(); closeModal(); renderAll(); };
   });
+}
+function bestLoanMatch(L){
+  let best = null, sc = 0;
+  for (const x of K.loans || []){
+    let v = 0;
+    if (x.kind === L.kind) v += 2;
+    if (L.lender && x.lender && (x.lender.includes(L.lender) || L.lender.includes(x.lender))) v += 2;
+    if (L.balance && x.balance && Math.abs(L.balance - x.balance) / x.balance < 0.25) v += 2;
+    if (L.monthly && x.monthly && Math.abs(L.monthly - x.monthly) / x.monthly < 0.15) v += 2;
+    if (v > sc){ sc = v; best = x; }
+  }
+  return sc >= 4 ? best : null;
 }
 function loansTotals(){ const ls = K.loans || []; return {n: ls.length, bal: ls.reduce((a, l) => a + (l.balance || 0), 0), mon: ls.reduce((a, l) => a + (l.monthly || 0), 0)}; }
 
