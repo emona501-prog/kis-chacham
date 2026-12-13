@@ -159,8 +159,10 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '3.1';
+const VERSION = '3.2';
 const WHATSNEW = [
+  'כרטיס שלא זוהה (למשל "כרטיס אשראי 9329") – בוחרים פעם אחת אם הוא של מקס או של כאל, והמערכת זוכרת לתמיד',
+  'זיהוי טוב יותר של קבצי מקס וכאל לפי מבנה הקובץ',
   'חשבון מעשרות מצטבר: כל הכנסה מוסיפה מיד את המעשר, כל צדקה מורידה – וסגירה חודשית ב־10 לחודש',
   'הכנסה במזומן בלחיצה – והמעשר עליה מחושב מיד',
   'כיס הצדקה: כל צדקה (מזומן, ביט, אשראי) נספרת, עם סיכום לפי חודש עברי',
@@ -398,6 +400,8 @@ function detectSource(allText, fileName, cols){
   if (/כאל|\bcal\b|visa cal|ויזה כאל|כרטיסי אשראי לישראל|פירוט חיובים לכרטיס/.test(t) && !/יתרה/.test(allText.slice(0, 2000))) return 'cal';
   if (/מקס(?!ימ)|max\b|maxit|max it|לאומי קארד/.test(t) && !/יתרה/.test(allText.slice(0, 2000))) return 'max';
   if (/ישראכרט|isracard|אמריקן אקספרס/.test(t)) return 'isra';
+  if (/4 ספרות אחרונות של כרטיס|מטבע חיוב|סכום עסקה מקורי|מטבע עסקה מקורי/.test(allText)) return 'max';
+  if (/ענף/.test(allText) && /סכום (ה)?חיוב|סכום (ה)?עסקה/.test(allText)) return 'cal';
   if (cols && (cols.bal >= 0 || cols.debit >= 0 || cols.credit >= 0)) return 'bank';
   if (/שם בית/.test(allText)) return 'card';
   return 'bank';
@@ -573,7 +577,7 @@ function buildTx(table, impId){
   const seen = {};
   return table.rows.map(r => {
     const base = txKey(table.src, r); const k = (seen[base] = (seen[base] || 0) + 1);
-    const src = table.src;
+    const src = table.src === 'card' && r.card4 && c4map()[r.card4] || table.src;
     let amt = r.amt;
     // בכרטיס: סכום חיובי בקובץ = הוצאה
     if (src !== 'bank' && !table.ai){
@@ -876,6 +880,34 @@ function allCards(){
   for (const t of K.tx) if (t.src !== 'bank' && t.src !== 'other' && !t.manual){ const id = cardId(t.src, t.card4); if (!seen.has(id)){ const blank = t.card4 && K.cards.find(c => c.src === t.src && !c.card4); if (blank){ seen.delete(blank.id); blank.card4 = t.card4; blank.id = id; seen.add(id); continue; } seen.add(id); K.cards.push({id, src: t.src, card4: t.card4 || '', name: '', limit: 0, day: (K.prof.cards && K.prof.cards[t.src] && K.prof.cards[t.src].day) || 10, auto: true, mt: 0}); } }
   return K.cards;
 }
+function c4map(){ K.cfg.c4map = K.cfg.c4map || {}; return K.cfg.c4map; }
+// כרטיס שלא זוהתה החברה שלו – משייכים פעם אחת, וכל התנועות שלו עוברות
+function assignCard(c4, src){
+  if (!c4 || !ISS_NAME[src] || src === 'card') return;
+  const now = Date.now(); c4map()[c4] = src; K.cfg.mt = now;
+  let n = 0;
+  for (const t of K.tx) if (t.src === 'card' && t.card4 === c4){ t.src = src; t.mt = now; n++; }
+  const old = (K.cards || []).find(c => c.src === 'card' && c.card4 === c4);
+  if (old){ K.cards = K.cards.filter(c => c !== old); K.tomb['c:' + old.id] = now;
+    const tgt = K.cards.find(c => c.src === src && c.card4 === c4) || K.cards.find(c => c.src === src && !c.card4);
+    if (tgt){ if (!tgt.card4){ K.tomb['c:' + tgt.id] = now; tgt.card4 = c4; tgt.id = cardId(src, c4); } if (!tgt.limit && old.limit) tgt.limit = old.limit; if (!tgt.name && old.name) tgt.name = old.name; tgt.mt = now + 1; }
+    else K.cards.push({id: cardId(src, c4), src, card4: c4, name: old.name || '', limit: old.limit || 0, day: old.day || 10, mt: now + 1}); }
+  save(); renderAll(); toast(`כרטיס ${c4} שויך ל${ISS_NAME[src]} (${n} תנועות)`);
+}
+function unknownCards(){ return [...new Set(K.tx.filter(t => t.src === 'card' && t.card4 && !t.manual).map(t => t.card4))]; }
+// הצעה: חברה שהוגדרה (בשאלון/במסגרות) ואין לה עדיין תנועות
+function guessIssuer(){
+  const declared = new Set([...Object.entries(K.prof.cards || {}).filter(([k, v]) => v && v.on).map(([k]) => k), ...(K.cards || []).filter(c => c.src !== 'card').map(c => c.src)]);
+  const withTx = new Set(K.tx.filter(t => t.src !== 'bank' && t.src !== 'card' && !t.manual).map(t => t.src));
+  const free = [...declared].filter(s => s !== 'card' && !withTx.has(s));
+  return free.length === 1 ? free[0] : '';
+}
+function unknownCardsHtml(){
+  const us = unknownCards(); if (!us.length) return '';
+  const g = guessIssuer();
+  return us.map(c4 => `<div class="card" style="border:1.5px solid #f0c36d"><h3>כרטיס ${c4} – של איזו חברה?</h3><small style="color:#6a7a8c;display:block;margin-bottom:8px">הקובץ לא אמר אם זה מקס או כאל. בוחרים פעם אחת – והמערכת תזכור גם בייבוא הבא.</small>
+    <div class="btns" style="justify-content:flex-start">${['max','cal','isra'].map(s => `<button class="btn${s === g ? ' p' : ''}" data-asg="${c4}|${s}">${ISS_NAME[s]}${s === g ? ' (כנראה)' : ''}</button>`).join('')}</div></div>`).join('');
+}
 function cardName(c){ return c.name || `${ISS_NAME[c.src] || 'כרטיס'}${c.card4 ? ' ' + c.card4 : ''}`; }
 // כמה תפוס מהמסגרת: עסקאות שעוד לא חויבו + יתרת תשלומים עתידיים
 function cardUsage(c){
@@ -898,6 +930,7 @@ function editCard(id){
   modal(`<div class="sb"><h3>${isNew ? 'כרטיס אשראי' : esc(cardName(c))}</h3>
     ${isNew ? `<label class="f">חברה</label><select class="in" id="ccS">${Object.entries(ISS_NAME).map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select>
     <label class="f">4 ספרות אחרונות</label><input class="in" id="ccD" inputmode="numeric" maxlength="4" style="direction:ltr">` : ''}
+    ${!isNew && c.src === 'card' && c.card4 ? `<label class="f">חברה</label><select class="in" id="ccS2"><option value="">לא ידוע</option>${['max','cal','isra'].map(k => `<option value="${k}">${ISS_NAME[k]}</option>`).join('')}</select>` : ''}
     <label class="f">שם (לא חובה)</label><input class="in" id="ccN" value="${esc(c.name)}" placeholder="למשל: הכרטיס של אשתי">
     <label class="f">מסגרת האשראי בכרטיס (₪)</label><input class="in" id="ccL" inputmode="numeric" style="direction:ltr" value="${c.limit || ''}" placeholder="למשל 15000">
     <label class="f">יום החיוב בחודש</label><input class="in" id="ccY" inputmode="numeric" style="direction:ltr" value="${c.day || 10}">
@@ -907,7 +940,9 @@ function editCard(id){
       if (isNew){ c.src = ov.querySelector('#ccS').value; c.card4 = ov.querySelector('#ccD').value.replace(/\D/g, '').slice(-4); c.id = cardId(c.src, c.card4); if (K.cards.some(x => x.id === c.id)) return toast('הכרטיס כבר קיים'); }
       c.name = ov.querySelector('#ccN').value.trim(); c.limit = Math.abs(parseNum(ov.querySelector('#ccL').value) || 0); c.day = Math.max(1, Math.min(28, parseInt(ov.querySelector('#ccY').value) || 10)); c.mt = Date.now(); c.auto = false;
       if (isNew) K.cards.push(c);
-      save(); closeModal(); renderAll(); toast('נשמר');
+      const s2 = ov.querySelector('#ccS2'); save(); closeModal();
+      if (s2 && s2.value){ assignCard(c.card4, s2.value); return; }
+      renderAll(); toast('נשמר');
     };
     const d = ov.querySelector('#ccDel'); if (d) d.onclick = () => { K.cards = K.cards.filter(x => x !== c); K.tomb['c:' + c.id] = Date.now(); save(); closeModal(); renderAll(); };
   });
@@ -1427,6 +1462,7 @@ function renderHome(){
     </div>
     ${!allAccts().some(a => a.balance != null) ? `<button class="btn" id="quHome" style="width:100%;margin-bottom:12px">עדכון יתרה מהיר מצילום מסך</button>` : ''}
     ${acctsHomeHtml()}
+    ${unknownCardsHtml()}
     ${(() => { const n = fixedSuggestions().length; return n ? `<div class="card" id="sgCard" style="cursor:pointer;border:1.5px solid #cfe3f6"><h3>זיהינו ${n} חיובים/הכנסות שחוזרים כל חודש <span class="r" style="color:#2f6fa3;font-weight:700">לבדיקה</span></h3><small style="color:#6a7a8c">סלולר, אינטרנט, ביטוחים, משכורות… – להוסיף אותם כקבועים בלחיצה</small></div>` : ''; })()}
     ${maaserHomeHtml()}
     ${tzedakaHomeHtml()}
@@ -1443,6 +1479,7 @@ function bindHome(el){
   const ml = el.querySelector('#msLed'); if (ml) ml.onclick = maaserLedgerModal;
   const ta = el.querySelector('#tzAdd'); if (ta) ta.onclick = tzedakaAdd;
   const th = el.querySelector('#tzHist'); if (th) th.onclick = tzedakaHistory;
+  el.querySelectorAll('[data-asg]').forEach(b => b.onclick = e => { e.stopPropagation(); const [c4, s] = b.dataset.asg.split('|'); assignCard(c4, s); });
   const sgc = el.querySelector('#sgCard'); if (sgc) sgc.onclick = () => suggestFixedModal();
   const hc = el.querySelector('#heroCalc'); if (hc) hc.onclick = () => { const b = budgetFor(curKey), fx = fixedTotals();
     modal(`<div class="sb"><h3>איך מחושב ${b.left >= 0 ? '"נשאר"' : '"חריגה"'}</h3>
