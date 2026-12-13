@@ -159,8 +159,10 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '3.2';
+const VERSION = '3.3';
 const WHATSNEW = [
+  'עסקאות בתשלומים נספרות בחודש שבו התשלום יורד – ולא בחודש של הקנייה המקורית',
+  'קובץ מקס: גם עסקאות שאושרו וטרם נקלטו נכנסות מיד, ומתעדכנות לבד כשמגיע החיוב',
   'כרטיס שלא זוהה (למשל "כרטיס אשראי 9329") – בוחרים פעם אחת אם הוא של מקס או של כאל, והמערכת זוכרת לתמיד',
   'זיהוי טוב יותר של קבצי מקס וכאל לפי מבנה הקובץ',
   'חשבון מעשרות מצטבר: כל הכנסה מוסיפה מיד את המעשר, כל צדקה מורידה – וסגירה חודשית ב־10 לחודש',
@@ -257,6 +259,8 @@ function load(){
   let s = null; try { s = JSON.parse(localStorage.getItem(LS)); } catch(_) {}
   K = Object.assign(defaults(), s || {});
   for (const k of ['acct','goal','cfg','settings','onb','prof']) K[k] = Object.assign(defaults()[k], K[k] || {});
+  let ch = 0; for (const t of K.tx || []) if (t.inst && t.inst[0] > 1 && !t.od && t.src !== 'bank'){ instShift(t); t.mt = Date.now(); ch++; }
+  if (ch) try { localStorage.setItem(LS, JSON.stringify(K)); } catch(_) {}
 }
 let saveT = null;
 function save(noSync){
@@ -386,6 +390,7 @@ function findCols(row){
   col.chg = cells.findIndex((c, i) => H.chg.test(c) && i !== col.date);
   col.amtChg = pick(H.amtChg);
   col.amt = col.amtChg >= 0 ? col.amtChg : pick(H.amt);
+  col.amtOrig = col.amtChg >= 0 ? cells.findIndex((c, i) => i !== col.amtChg && /סכום עסקה|סכום העסקה/.test(c)) : -1;
   col.debit = pick(H.debit, [col.amt]); col.credit = pick(H.credit, [col.amt, col.debit]);
   col.bal = pick(H.bal);
   col.desc = (() => { const order = [/שם בית ה?עסק|בית עסק/, /תיאור|תאור/, /סוג תנועה|^תנועה$/, /פרטים|הפעולה|סוג פעולה|פעולה|^פירוט$/, /description|merchant/i]; for (const rx of order){ const i = cells.findIndex((c, j) => rx.test(c) && j !== col.date && j !== col.chg && !H.notes.test(c) || (rx.test(c) && /הפעולה/.test(c))); if (i >= 0) return i; } return -1; })();
@@ -434,8 +439,11 @@ function tablesFromAoa(aoa, fileName){
         if (db) amt = -Math.abs(db); else if (cr) amt = Math.abs(cr);
         else if (cols.amt >= 0) amt = parseNum(r[cols.amt]);
       } else amt = parseNum(r[cols.amt]);
+      let pend = false;
+      // מקס: "עסקאות שאושרו וטרם נקלטו" – אין עדיין סכום חיוב, לוקחים את סכום העסקה (רק עסקה רגילה, לא תשלומים)
+      if (amt == null && cols.amtOrig >= 0 && /טרם נקלטו|שאושרו/.test(fileName)){ const n0 = cols.notes.map(i => normDesc(r[i])).join(' '); if (!/תשלומים|קרדיט/.test(n0)){ amt = parseNum(r[cols.amtOrig]); pend = amt != null; } }
       if (amt == null || !desc && !amt) continue;
-      rows.push({d, desc, amt, chg: cols.chg >= 0 ? parseDateAny(r[cols.chg]) : null, bal: cols.bal >= 0 ? parseNum(r[cols.bal]) : null,
+      rows.push({pend, d, desc, amt, chg: cols.chg >= 0 ? parseDateAny(r[cols.chg]) : null, bal: cols.bal >= 0 ? parseNum(r[cols.bal]) : null,
         notes: cols.notes.map(i => normDesc(r[i])).filter(Boolean).join(' · '), card4: cols.card4 >= 0 ? String(r[cols.card4] || '').replace(/\D/g, '').slice(-4) : '', hint: cols.hint >= 0 ? normDesc(r[cols.hint]) : ''});
     }
     if (rows.length){
@@ -573,6 +581,18 @@ function stmtFrom(o, file){
 
 /* ---------- ייבוא ---------- */
 function txKey(src, r){ return [src === 'bank' ? 'b' : 'c', r.d, Math.round(r.amt * 100), mkey(r.desc), (instOf(r.notes) || [0])[0]].join('|'); }
+// תשלום מס' n של עסקה: נספר בחודש שבו הוא יורד (תאריך הקנייה + n-1 חודשים), התאריך המקורי נשמר
+function instShift(t){
+  if (!t || t.od || t.src === 'bank' || !t.inst || t.inst[0] < 2 || !t.d) return t;
+  // יש תאריך חיוב: נספר כמו עסקה רגילה שיורדת באותו חיוב (חודש לפני החיוב)
+  const base = t.chg || t.d, [y, m, d] = base.split('-').map(Number), n = t.chg ? -1 : t.inst[0] - 1;
+  const dt = new Date(y, m - 1 + n, 1), last = new Date(dt.getFullYear(), dt.getMonth() + 1, 0).getDate();
+  let nd = ymd(new Date(dt.getFullYear(), dt.getMonth(), Math.min(d, last)));
+  if (nd < t.d) return t;
+  const today = ymd(new Date()); if (nd > today) nd = today > t.d ? today : t.d;
+  t.od = t.d; t.d = nd;
+  return t;
+}
 function buildTx(table, impId){
   const seen = {};
   return table.rows.map(r => {
@@ -586,8 +606,8 @@ function buildTx(table, impId){
       if (r.amt < 0 && !credit) amt = Math.abs(r.amt); // שורת זיכוי שלילית בקובץ
     }
     const inst = instOf(r.notes) || instOf(r.desc);
-    return {id: 'k' + hashStr(base + '#' + k), d: r.d, desc: r.desc, amt: Math.round(amt * 100) / 100, src, chg: r.chg || null, bal: r.bal, card4: r.card4 || '', inst,
-      note: r.notes || '', cat: categorize(r.desc, amt, r.hint, src), imp: impId, mt: Date.now()};
+    return instShift({id: 'k' + hashStr(base + '#' + k + (r.pend ? '#p' : '')), pend: r.pend || undefined, d: r.d, desc: r.desc, amt: Math.round(amt * 100) / 100, src, chg: r.chg || null, bal: r.bal, card4: r.card4 || '', inst,
+      note: r.notes || '', cat: categorize(r.desc, amt, r.hint, src), imp: impId, mt: Date.now()});
   });
 }
 function hashStr(s){ let h1 = 0xdeadbeef, h2 = 0x41c6ce57; for (let i = 0; i < s.length; i++){ const c = s.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); } h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909); h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909); return (h2 >>> 0).toString(36) + (h1 >>> 0).toString(36); }
@@ -714,7 +734,10 @@ function reviewImport(res, frame, balInfo){
       };
     }
     const go = ov.querySelector('#riGo'); if (go) go.onclick = () => {
-      const all = groups.flatMap(g => g.fresh);
+      const sameCard = (a, b) => a.src === b.src && (a.card4 || '') === (b.card4 || '') && Math.abs(a.amt - b.amt) < 0.01 && Math.abs(new Date(a.d) - new Date(b.d)) <= 3 * 864e5;
+      let all = groups.flatMap(g => g.fresh);
+      all = all.filter(f => !f.pend || !K.tx.some(t => !t.pend && sameCard(t, f)) && !all.some(x => !x.pend && sameCard(x, f)));
+      for (const f of all) if (!f.pend){ const old = K.tx.find(t => t.pend && sameCard(t, f)); if (old){ K.tx = K.tx.filter(t => t !== old); K.tomb[old.id] = Date.now(); if (old.cat !== categorize(old.desc, old.amt, '', old.src)) f.cat = old.cat; } }
       const repl = replaceManual(all);
       K.tx = K.tx.concat(all);
       if (all.length) K.imports.push({id: impId, date: ymd(new Date()), files: groups.map(g => g.t.file).join(', '), n: all.length, src: [...new Set(groups.map(g => g.t.src))].join(',')});
@@ -1799,7 +1822,7 @@ function renderTx(){
 function txRow(t, cdm){
   const c = catOf(t), counted = isSpend(t, cdm) || t.amt > 0;
   return `<div class="tx" data-tx="${t.id}"><div class="m"><div class="d">${esc(t.desc || '(ללא תיאור)')}</div>
-    <div class="s">${fmtD(t.d)} <button class="cchip" style="background:${c.color}">${c.name}</button><span class="src">${t.manual ? 'ידני' : (t.src === 'bank' && multiAcct() ? acctName(acctOf(t.acct)) : (SRC_NAME[t.src] || ''))}${t.card4 ? ' ' + t.card4 : ''}</span>${t.inst ? `<span class="pill">תשלום ${t.inst[0]}/${t.inst[1]}</span>` : ''}${!counted && t.cat === 'cardpay' ? '<span class="pill">מפורט בכרטיס</span>' : ''}</div></div>
+    <div class="s">${fmtD(t.d)} <button class="cchip" style="background:${c.color}">${c.name}</button><span class="src">${t.manual ? 'ידני' : (t.src === 'bank' && multiAcct() ? acctName(acctOf(t.acct)) : (SRC_NAME[t.src] || ''))}${t.card4 ? ' ' + t.card4 : ''}</span>${t.inst ? `<span class="pill">תשלום ${t.inst[0]}/${t.inst[1]}</span>` : ''}${t.pend ? '<span class="pill">טרם נקלטה</span>' : ''}${!counted && t.cat === 'cardpay' ? '<span class="pill">מפורט בכרטיס</span>' : ''}</div></div>
     <div class="a ${t.amt > 0 ? 'pos' : counted ? 'neg' : ''}" style="${counted ? '' : 'color:#9aa8b6'}">${money(t.amt, true)}</div></div>`;
 }
 function editTx(id){
@@ -1809,7 +1832,7 @@ function editTx(id){
   modal(`<div class="sb"><h3>${esc(t.desc)}</h3>
     <div class="kv"><span>תאריך</span><span>${fmtD(t.d)}${t.chg && t.chg !== t.d ? ` (חיוב ${fmtD(t.chg)})` : ''}</span></div>
     <div class="kv"><span>סכום</span><span class="${t.amt > 0 ? 'pos' : 'neg'}">${money(t.amt, true)}</span></div>
-    <div class="kv"><span>מקור</span><span style="direction:rtl">${SRC_NAME[t.src]}${t.card4 ? ' · כרטיס ' + t.card4 : ''}</span></div>
+    <div class="kv"><span>מקור</span><span style="direction:rtl">${SRC_NAME[t.src]}${t.card4 ? ' · כרטיס ' + t.card4 : ''}</span></div>${t.od ? `<div class="kv"><span>תאריך הקנייה המקורי</span><span>${fmtD(t.od)}</span></div>` : ''}${t.chg ? `<div class="kv"><span>תאריך חיוב</span><span>${fmtD(t.chg)}</span></div>` : ''}${t.pend ? `<div class="kv"><span>מצב</span><span>אושרה, עוד לא נקלטה בחיוב</span></div>` : ''}
     ${t.note ? `<div class="kv"><span>הערה</span><span style="direction:rtl;font-weight:500">${esc(t.note)}</span></div>` : ''}
     <label class="f">קטגוריה</label>
     <div class="catgrid">${CATS.map(([cid, n, col]) => `<button data-c="${cid}" class="${cid === t.cat ? 'on' : ''}"><span class="dot" style="background:${col}"></span>${n}</button>`).join('')}</div>
