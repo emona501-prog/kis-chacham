@@ -159,8 +159,10 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '3.3';
+const VERSION = '3.4';
 const WHATSNEW = [
+  'הוראות קבע: המערכת בודקת בהיסטוריה אם הסכום באמת קבוע, או משתנה (כמו כביש 6 או המים) – ואז לוקחת ממוצע חודשי לפי מה שירד בפועל',
+  'קריאת מסך "פירוט הוראות הקבע" גם מאתר/אפליקציית מקס וכאל',
   'עסקאות בתשלומים נספרות בחודש שבו התשלום יורד – ולא בחודש של הקנייה המקורית',
   'קובץ מקס: גם עסקאות שאושרו וטרם נקלטו נכנסות מיד, ומתעדכנות לבד כשמגיע החיוב',
   'כרטיס שלא זוהה (למשל "כרטיס אשראי 9329") – בוחרים פעם אחת אם הוא של מקס או של כאל, והמערכת זוכרת לתמיד',
@@ -507,7 +509,7 @@ const AI_PROMPT = `זה מסמך כספי ישראלי: דף חשבון בנק, 
 אם זה מסמך הלוואה או משכנתא – החזר JSON בלבד: {"doc_type":"loan","kind":"mortgage|loan|car|other","lender":"שם הבנק/הגוף","name":"תיאור קצר","original":מספר או null,"balance":יתרה לסילוק,"monthly":התשלום החודשי,"rate":ריבית שנתית באחוזים או null,"payments_left":מספר או null,"end_date":"YYYY-MM-DD" או null,"pay_day":יום בחודש או null,"as_of":"YYYY-MM-DD","tracks":[{"name":"שם המסלול (פריים, קבועה לא צמודה, משתנה כל 5 וכו')","balance":מספר,"rate":מספר,"monthly":מספר,"end_date":"YYYY-MM-DD"}]}.
 במסך משכנתא/הלוואה: balance = היתרה ללא עמלות פירעון מוקדם (אם יש שתי יתרות), monthly = ההחזר החודשי הקרוב, pay_day = היום בחודש של ההחזר הקרוב, original = סכום ההלוואה המקורי.
 אם זה חשבון ספק (גז, חשמל, מים, ארנונה, סלולר, אינטרנט, ועד בית וכו') – החזר: {"doc_type":"bill","supplier":"שם הספק","kind":"gas|electric|water|arnona|phone|internet|vaad|insurance|other","amount":סה"כ לתשלום,"period_from":"YYYY-MM-DD","period_to":"YYYY-MM-DD","months":מספר החודשים שהחשבון מכסה,"due":"YYYY-MM-DD","pay_method":"card|standing|other|unknown"}.
-אם זה מסך/דוח של רשימת הוראות קבע בבנק – החזר: {"doc_type":"standing","items":[{"name":"שם המוטב","amount":מספר או null,"day":יום בחודש או null}]}.
+אם זה מסך/דוח של רשימת הוראות קבע – בבנק או בכרטיס אשראי (למשל "פירוט הוראות הקבע" של מקס/כאל) – החזר: {"doc_type":"standing","items":[{"name":"שם המוטב/בית העסק","amount":הסכום שמופיע (החיוב האחרון) או null,"day":יום בחודש או null}]}.
 אם זה תלוש משכורת – החזר: {"doc_type":"payslip","employer":"","month":"YYYY-MM","gross":מספר,"net":נטו לתשלום,"name":"שם העובד – רק שם פרטי"}.
 אחרת (דף בנק או פירוט אשראי) – החזר JSON בלבד במבנה:
 {"doc_type":"statement","source":"bank|max|cal|isra|card","bank_name":"","frame":מספר או null,"balance":מספר או null,"balance_date":"YYYY-MM-DD" או null,
@@ -739,7 +741,7 @@ function reviewImport(res, frame, balInfo){
       all = all.filter(f => !f.pend || !K.tx.some(t => !t.pend && sameCard(t, f)) && !all.some(x => !x.pend && sameCard(x, f)));
       for (const f of all) if (!f.pend){ const old = K.tx.find(t => t.pend && sameCard(t, f)); if (old){ K.tx = K.tx.filter(t => t !== old); K.tomb[old.id] = Date.now(); if (old.cat !== categorize(old.desc, old.amt, '', old.src)) f.cat = old.cat; } }
       const repl = replaceManual(all);
-      K.tx = K.tx.concat(all);
+      K.tx = K.tx.concat(all); refreshVarFixed();
       if (all.length) K.imports.push({id: impId, date: ymd(new Date()), files: groups.map(g => g.t.file).join(', '), n: all.length, src: [...new Set(groups.map(g => g.t.src))].join(',')});
       let A = K.acct;
       if (hasBank){
@@ -799,7 +801,7 @@ function reviewDocs(docs){
   const d = docs.shift(); if (!d) return;
   const next = () => setTimeout(() => reviewDocs(docs), 300);
   if (d.bill){ billReview(d.bill, d.file, next); return; }
-  if (d.standing){ suggestFixedModal((d.standing.items || []).filter(x => x.name).map(x => ({name: normDesc(x.name), amount: Math.abs(parseNum(x.amount) || 0), day: +x.day || 0, cat: categorize(x.name, -1, '', 'bank') === 'other' ? 'bills' : categorize(x.name, -1, '', 'bank'), match: mkey(x.name).split(' ').slice(0, 2).join(' '), type: 'out', src: 'הוראת קבע'})), 'הוראות הקבע מהבנק', next); return; }
+  if (d.standing){ suggestFixedModal((d.standing.items || []).filter(x => x.name).map(x => standingAnalyze({name: normDesc(x.name), amount: Math.abs(parseNum(x.amount) || 0), day: +x.day || 0, cat: categorize(x.name, -1, '', 'bank') === 'other' ? 'bills' : categorize(x.name, -1, '', 'bank'), match: mkey(x.name).split(' ').slice(0, 2).join(' '), type: 'out', src: 'הוראת קבע'})).filter(x => !x.dup), 'הוראות הקבע', next); return; }
   if (d.payslip){
     const p = d.payslip, net = Math.abs(parseNum(p.net) || 0);
     const cur = K.fixed.filter(f => f.type === 'in');
@@ -1122,17 +1124,60 @@ function fixedSuggestions(){
   }
   return out.sort((a, b) => b.amount - a.amount);
 }
+// הוראת קבע: האם הסכום באמת קבוע? בודקים מה ירד בפועל בחודשים האחרונים
+// בית עסק מדויק: "פרטנר תקשורת SHOP" לא יתערבב עם "חברת פרטנר תקשורת"
+function exactKey(name){
+  const k = mkey(name); if (!k) return '';
+  const near = t => { const a = mkey(t.desc); return a === k || a.startsWith(k) || k.startsWith(a) && a.length >= Math.min(8, k.length); };
+  return K.tx.some(t => t.amt < 0 && near(t)) ? k : '';
+}
+function varHistory(match){
+  const hits = K.tx.filter(t => t.amt < 0 && !t.manual && fmatch(t.desc, match));
+  if (!hits.length) return null;
+  const srcs = new Set(hits.map(t => t.src)), cur = cycleOf(ymd(new Date()));
+  // החודשים שיש עליהם נתונים מאותו מקור (גם חודשים בלי חיוב נספרים – כך חיוב דו־חודשי מתחלק נכון)
+  let months = [...new Set(K.tx.filter(t => srcs.has(t.src) && !t.manual).map(t => cycleOf(t.d)))].sort();
+  const full = months.filter(m => m < cur); if (full.length) months = full;
+  months = months.slice(-6);
+  const inWin = hits.filter(t => months.includes(cycleOf(t.d))).sort((a, b) => a.d < b.d ? -1 : 1);
+  if (!inWin.length) return null;
+  const amts = inWin.map(t => -t.amt), total = amts.reduce((a, b) => a + b, 0), mn = Math.min(...amts), mx = Math.max(...amts);
+  const hitMonths = new Set(inWin.map(t => cycleOf(t.d))).size;
+  const fixed = inWin.length >= 2 && mx - mn <= Math.max(3, mx * 0.05) && hitMonths >= months.length - 1;
+  const list = inWin.slice().sort((a, b) => a.d < b.d ? -1 : 1).map(t => `${+t.d.slice(8)}/${+t.d.slice(5, 7)}: ${money(-t.amt)}`).join(' · ');
+  return {list, n: inWin.length, months: months.length, hitMonths, avg: Math.round(total / months.length * 100) / 100, last: amts[amts.length - 1], mn, mx, fixed};
+}
+function standingAnalyze(x){
+  if (K.fixed.some(f => f.type === 'out' && f.match && (fmatch(x.name, f.match) || x.match.includes(f.match)))) x.dup = true;
+  const ek = exactKey(x.name); if (ek) x.match = ek;
+  else { const cp = v => String(v || '').toLowerCase().replace(/[^א-תa-z0-9]/g, ''), c = cp(x.name); const hit = c.length >= 4 && K.tx.find(t => t.amt < 0 && !t.manual && (cp(t.desc).includes(c) || c.includes(cp(t.desc)) && cp(t.desc).length >= 6)); if (hit) x.match = mkey(hit.desc); }
+  const h = varHistory(x.match);
+  if (!h){ x.note = 'אין עדיין היסטוריה – הסכום מהצילום'; return x; }
+  if (h.fixed){ x.amount = h.last; x.note = `קבוע – ${h.n} חיובים באותו סכום`; return x; }
+  x.var = true;
+  if (h.n === 1){ x.amount = x.amount || h.last; x.note = `חיוב אחד בלבד עד עכשיו (${h.list}) – הסכום יתעדכן לבד כשיהיו עוד חודשים`; return x; }
+  x.amount = h.avg;
+  x.note = h.hitMonths < h.months && h.n <= h.hitMonths ? `משתנה, יורד בערך כל ${Math.round(h.months / h.hitMonths)} חודשים (${money(h.mn)}–${money(h.mx)}) – ממוצע לחודש` : `משתנה – בין ${money(h.mn)} ל־${money(h.mx)} בחודש – ממוצע של ${h.months} חודשים`;
+  x.note += ` · ירד: ${h.list}`;
+  return x;
+}
+// הוצאה קבועה משתנה: הממוצע מתעדכן לבד אחרי כל ייבוא
+function refreshVarFixed(){
+  let n = 0;
+  for (const f of K.fixed) if (f.var && f.match){ const h = varHistory(f.match); if (h && Math.abs(h.avg - f.amount) >= 1){ f.amount = h.avg; f.mt = Date.now(); n++; } }
+  return n;
+}
 function suggestFixedModal(list, title, after){
   list = list || fixedSuggestions();
   if (!list.length){ toast('לא נמצאו חיובים חוזרים חדשים'); if (after) after(); return; }
   modal(`<div class="sb"><h3>${esc(title || 'זיהינו חיובים והכנסות שחוזרים כל חודש')}</h3><p style="margin-top:0;font-size:14.5px;color:#4a5a6c">מסמנים מה להוסיף להכנסות/הוצאות הקבועות. אפשר לתקן סכום.</p>
-    ${list.map((x, i) => `<label class="row" style="cursor:pointer;align-items:center"><input type="checkbox" data-sg="${i}" checked style="width:20px;height:20px"><div class="tx2">${esc(x.name)}<small>${x.type === 'in' ? 'הכנסה' : CATMAP[x.cat] ? CATMAP[x.cat].name : ''}${x.months ? ' · ' + x.months + ' חודשים' : ''}${x.src ? ' · ' + x.src : ''}${x.day ? ' · בערך ב־' + x.day : ''}</small></div><input class="in" data-sa="${i}" value="${x.amount || ''}" inputmode="decimal" placeholder="₪" style="width:92px;direction:ltr;padding:7px;${x.type === 'in' ? 'color:#1e8a5a' : 'color:#c0392b'}"></label>`).join('')}
+    ${list.map((x, i) => `<label class="row" style="cursor:pointer;align-items:center"><input type="checkbox" data-sg="${i}" checked style="width:20px;height:20px"><div class="tx2">${esc(x.name)}<small>${x.type === 'in' ? 'הכנסה' : CATMAP[x.cat] ? CATMAP[x.cat].name : ''}${x.months && !x.note ? ' · ' + x.months + ' חודשים' : ''}${x.src ? ' · ' + x.src : ''}${x.day ? ' · בערך ב־' + x.day : ''}${x.note ? `<br><span style="color:${x.var ? '#b9770e' : '#1e8a5a'}">${esc(x.note)}</span>` : ''}</small></div><input class="in" data-sa="${i}" value="${x.amount || ''}" inputmode="decimal" placeholder="₪" style="width:92px;direction:ltr;padding:7px;${x.type === 'in' ? 'color:#1e8a5a' : 'color:#c0392b'}"></label>`).join('')}
     </div><div class="sf"><div class="btns"><button class="btn" id="sgSkip">לא עכשיו</button><button class="btn p" id="sgGo" style="flex:2">הוספה לקבועים</button></div></div>`, ov => {
     ov.querySelector('#sgSkip').onclick = () => { closeModal(); if (after) after(); };
     ov.querySelector('#sgGo').onclick = () => {
       const now = Date.now(); let n = 0;
       list.forEach((x, i) => { if (!ov.querySelector(`[data-sg="${i}"]`).checked) return; const a = Math.abs(parseNum(ov.querySelector(`[data-sa="${i}"]`).value) || 0); if (!a) return;
-        K.fixed.push({id: uid(), type: x.type, name: x.name, amount: a, day: x.day || 0, cat: x.type === 'out' ? (x.cat || 'bills') : undefined, match: x.type === 'out' ? x.match : '', sugKey: x.key, mt: now}); n++; });
+        K.fixed.push({id: uid(), type: x.type, name: x.name, amount: a, day: x.day || 0, cat: x.type === 'out' ? (x.cat || 'bills') : undefined, match: x.type === 'out' ? x.match : '', sugKey: x.key, var: x.var || undefined, mt: now}); n++; });
       save(); closeModal(); renderAll(); toast(`נוספו ${n} לקבועים`); if (after) after();
     };
   });
@@ -1965,7 +2010,7 @@ function renderSet(){
   el.innerHTML = `
     <div class="card"><div class="row"><div class="tx2"><b>שאלון היכרות</b><small>${K.prof.done ? 'מולא – אפשר לעדכן בכל זמן' : 'כמה שאלות קצרות כדי שהחישובים יהיו מדויקים'}</small></div><button class="btn p" id="sWz" style="padding:9px 14px">${K.prof.done ? 'עדכון' : 'למילוי'}</button></div></div>
     <div class="card" id="fxBox"><h3>הכנסות והוצאות קבועות <span class="r">נטו ${money(fx.inc - fx.out, true)}</span></h3>
-      ${K.fixed.length ? ['in', 'out'].map(tp => K.fixed.filter(f => f.type === tp).map(f => `<div class="row" data-fx="${f.id}"><div class="tx2">${esc(f.name)}<small>${tp === 'in' ? 'הכנסה' : CATMAP[f.cat || 'other'].name}${f.day ? ` · בערך ב־${f.day} לחודש` : ''}${f.match ? ` · מזוהה לפי "${esc(f.match)}"` : ''}</small></div><b class="${tp === 'in' ? 'pos' : 'neg'}" style="direction:ltr">${money(tp === 'in' ? +f.amount : -f.amount)}</b></div>`).join('')).join('') : '<div class="empty" style="padding:10px">עוד לא הוגדרו. מוסיפים כאן את מה שנכנס ויוצא כל חודש בערך באותו סכום.</div>'}
+      ${K.fixed.length ? ['in', 'out'].map(tp => K.fixed.filter(f => f.type === tp).map(f => `<div class="row" data-fx="${f.id}"><div class="tx2">${esc(f.name)}<small>${tp === 'in' ? 'הכנסה' : CATMAP[f.cat || 'other'].name}${f.var ? ' · משתנה (ממוצע חודשי)' : ''}${f.day ? ` · בערך ב־${f.day} לחודש` : ''}${f.match ? ` · מזוהה לפי "${esc(f.match)}"` : ''}</small></div><b class="${tp === 'in' ? 'pos' : 'neg'}" style="direction:ltr">${money(tp === 'in' ? +f.amount : -f.amount)}</b></div>`).join('')).join('') : '<div class="empty" style="padding:10px">עוד לא הוגדרו. מוסיפים כאן את מה שנכנס ויוצא כל חודש בערך באותו סכום.</div>'}
       <div class="btns"><button class="btn g" data-addfx="in">+ הכנסה</button><button class="btn r" data-addfx="out">+ הוצאה</button></div>
       <button class="btn" id="sgFind" style="width:100%;margin-top:8px">חיפוש חיובים חוזרים בתנועות</button>
     </div>
@@ -2042,6 +2087,7 @@ function editFixed(id, type){
     <label class="f">שם</label><input class="in" id="fN" value="${esc(f.name)}" placeholder="${f.type === 'in' ? 'למשל: משכורת יוסי' : 'למשל: שכירות'}">
     <label class="f">סכום חודשי (₪)</label><input class="in" id="fA" inputmode="decimal" style="direction:ltr" value="${f.amount}">
     ${f.type === 'out' ? `<label class="f">קטגוריה</label><select class="in" id="fC">${outCats.map(([c, n]) => `<option value="${c}"${c === f.cat ? ' selected' : ''}>${n}</option>`).join('')}</select>` : ''}
+    ${f.type === 'out' ? `<label class="row" style="cursor:pointer;align-items:center;margin-top:10px"><input type="checkbox" id="fV" ${f.var ? 'checked' : ''} style="width:20px;height:20px"><div class="tx2">הסכום משתנה מחודש לחודש<small>המערכת תחשב ממוצע חודשי לפי מה שירד בפועל, ותעדכן אותו בכל ייבוא</small></div></label>` : ''}
     <label class="f">יום בחודש (בערך)</label><input class="in" id="fD" inputmode="numeric" style="direction:ltr" value="${f.day || ''}" placeholder="למשל 10">
     ${f.type === 'out' ? `<label class="f">איך זה מופיע בדף הבנק/אשראי (לא חובה)</label><input class="in" id="fM" value="${esc(f.match)}" placeholder="למשל: הגיחון / חברת החשמל"><small style="color:#6a7a8c;display:block;margin-top:5px">כך המערכת יודעת שההוצאה כבר ירדה החודש, ולא סופרת אותה פעמיים.</small>` : ''}
     </div><div class="sf"><div class="btns">${isNew ? '' : '<button class="btn r" id="fDel">מחיקה</button>'}<button class="btn" data-close>ביטול</button><button class="btn p" id="fGo">שמירה</button></div></div>`, ov => {
@@ -2049,7 +2095,7 @@ function editFixed(id, type){
       const name = ov.querySelector('#fN').value.trim(), amount = Math.abs(parseNum(ov.querySelector('#fA').value) || 0);
       if (!name || !amount) return toast('צריך שם וסכום');
       Object.assign(f, {name, amount, day: Math.max(0, Math.min(31, parseInt(ov.querySelector('#fD').value) || 0)), mt: Date.now()});
-      if (f.type === 'out'){ f.cat = ov.querySelector('#fC').value; f.match = normDesc(ov.querySelector('#fM').value); }
+      if (f.type === 'out'){ f.cat = ov.querySelector('#fC').value; f.match = normDesc(ov.querySelector('#fM').value); f.var = ov.querySelector('#fV').checked || undefined; if (f.var && f.match){ const h = varHistory(f.match); if (h) f.amount = h.avg; } }
       if (isNew) K.fixed.push(f);
       save(); closeModal(); renderAll();
     };
