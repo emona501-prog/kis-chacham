@@ -1,0 +1,1051 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
+<meta name="theme-color" content="#1f4f7a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="כיס חכם">
+<title>כיס חכם</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&display=swap" rel="stylesheet">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.json">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;min-height:100%}
+body{font-family:'Rubik','Segoe UI','Arial Hebrew',Arial,sans-serif;background:#f1f4f8;color:#1a2533;font-size:16px;overscroll-behavior-y:contain}
+button{cursor:pointer;font:inherit}
+header{position:sticky;top:0;z-index:20;background:linear-gradient(135deg,#1f4f7a,#2f6fa3);color:#fff;padding:calc(env(safe-area-inset-top) + 10px) 14px 10px;display:flex;align-items:center;gap:10px;box-shadow:0 2px 12px rgba(0,0,0,.12)}
+header h1{margin:0;font-size:21px}
+header .sub{font-size:12.5px;opacity:.9;margin-top:2px}
+#syncDot{display:none;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:middle;background:#9fe3bf}
+#syncDot.on{display:inline-block}#syncDot.busy{background:#ffd166}#syncDot.err{background:#ff8a80}
+.hbtn{margin-inline-start:auto;background:rgba(255,255,255,.18);border:0;color:#fff;border-radius:12px;padding:8px 11px;display:flex;align-items:center;gap:6px;font-size:14px}
+main{padding:12px 12px calc(110px + env(safe-area-inset-bottom));max-width:680px;margin:0 auto}
+.view{display:none}.view.on{display:block}
+.card{background:#fff;border-radius:18px;padding:14px;box-shadow:0 2px 10px rgba(20,40,70,.06);margin-bottom:12px}
+.card h3{margin:0 0 10px;font-size:16px;color:#1f4f7a;display:flex;align-items:center;gap:8px}
+.card h3 .r{margin-inline-start:auto;font-size:13px;font-weight:500;color:#6a7a8c}
+.mnav{display:flex;align-items:center;justify-content:space-between;margin:2px 2px 10px}
+.mnav b{font-size:17px}
+.mnav button{border:0;background:#fff;border-radius:12px;width:40px;height:36px;box-shadow:0 1px 5px rgba(0,0,0,.06);color:#1f4f7a;display:grid;place-items:center}
+.hero{background:linear-gradient(140deg,#1f4f7a,#2f6fa3 60%,#3b86b8);color:#fff;border-radius:22px;padding:18px;margin-bottom:12px;box-shadow:0 6px 18px rgba(31,79,122,.25)}
+.hero .lbl{font-size:14px;opacity:.9}
+.hero .big{font-size:38px;font-weight:800;margin:4px 0 2px;letter-spacing:.5px;direction:ltr;text-align:right}
+.hero .big.neg{color:#ffd0c9}
+.hero .sm{font-size:14px;opacity:.95}
+.bar{height:10px;background:rgba(255,255,255,.25);border-radius:6px;overflow:hidden;margin-top:12px}
+.bar i{display:block;height:100%;background:#ffd166;border-radius:6px}
+.trio{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+.trio div{background:#fff;border-radius:16px;padding:10px;box-shadow:0 2px 8px rgba(20,40,70,.05);text-align:center}
+.trio small{display:block;color:#6a7a8c;font-size:12.5px}
+.trio b{font-size:17px;direction:ltr;display:block;margin-top:3px}
+.pos{color:#1e8a5a}.neg{color:#c0392b}
+.alert{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-top:1px solid #eef2f6;font-size:15px;line-height:1.5}
+.alert:first-of-type{border-top:0;padding-top:0}
+.alert .ic{flex:none;width:30px;height:30px;border-radius:10px;display:grid;place-items:center}
+.alert.w .ic{background:#fff1e0;color:#d9822b}.alert.b .ic{background:#fde8e6;color:#c0392b}.alert.g .ic{background:#e6f5ee;color:#1e8a5a}.alert.i .ic{background:#e8f0fa;color:#1f4f7a}
+.alert small{color:#6a7a8c;display:block}
+.catrow{display:flex;align-items:center;gap:10px;padding:7px 0;cursor:pointer}
+.catrow .nm{flex:0 0 38%;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.catrow .tr{flex:1;height:10px;background:#eef2f6;border-radius:6px;overflow:hidden}
+.catrow .tr i{display:block;height:100%;border-radius:6px}
+.catrow .v{flex:0 0 74px;text-align:left;font-size:14px;font-weight:700;direction:ltr}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;flex:none}
+.tx{display:flex;align-items:center;gap:10px;padding:10px 2px;border-top:1px solid #eef2f6}
+.tx:first-child{border-top:0}
+.tx .m{flex:1;min-width:0}
+.tx .d{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tx .s{font-size:12.5px;color:#6a7a8c;margin-top:2px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.tx .a{font-weight:700;direction:ltr;font-size:15.5px;white-space:nowrap}
+.cchip{border:0;border-radius:999px;padding:2px 9px;font-size:12px;color:#fff}
+.src{font-size:11.5px;background:#eef2f6;color:#4a5a6c;border-radius:6px;padding:1px 6px}
+.toolbar{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+.in{width:100%;border:1.5px solid #d6e0ea;border-radius:12px;padding:10px 12px;font:inherit;font-size:16px;background:#fff;color:#1a2533;outline:none}
+.in:focus{border-color:#2f6fa3}
+select.in{appearance:auto}
+.btn{border:0;border-radius:14px;padding:12px 14px;font-weight:700;background:#e8eef5;color:#1f4f7a;font-size:15.5px}
+.btn.p{background:#1f4f7a;color:#fff}
+.btn.r{background:#fde8e6;color:#c0392b}
+.btn.g{background:#1e8a5a;color:#fff}
+.btns{display:flex;gap:8px;margin-top:14px}
+.btns .btn{flex:1}
+.link{border:0;background:none;color:#2f6fa3;font-weight:700;padding:4px 6px;font-size:14.5px}
+.link.r{color:#c0392b}
+.seg{display:flex;background:#e8eef5;border-radius:12px;padding:3px;gap:3px}
+.seg button{flex:1;border:0;background:none;border-radius:10px;padding:8px;font-size:14px;color:#1f4f7a}
+.seg button.on{background:#fff;font-weight:700;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.row{display:flex;align-items:center;gap:10px;padding:11px 0;border-top:1px solid #eef2f6}
+.row:first-child{border-top:0}
+.row .tx2{flex:1;min-width:0}
+.row small{display:block;color:#6a7a8c;font-size:13px;margin-top:2px;line-height:1.45}
+.empty{text-align:center;color:#6a7a8c;padding:20px 10px;line-height:1.7}
+.steps{counter-reset:s}
+.steps .st{display:flex;gap:12px;align-items:center;padding:12px 0;border-top:1px solid #eef2f6;cursor:pointer}
+.steps .st:first-child{border-top:0}
+.steps .st .n{flex:none;width:34px;height:34px;border-radius:50%;background:#e8f0fa;color:#1f4f7a;display:grid;place-items:center;font-weight:800}
+.steps .st.done .n{background:#1e8a5a;color:#fff}
+.steps .st b{display:block}
+.steps .st small{color:#6a7a8c}
+table.mt{width:100%;border-collapse:collapse;font-size:14px}
+table.mt th{font-weight:500;color:#6a7a8c;font-size:12.5px;text-align:right;padding:4px 3px}
+table.mt td{padding:7px 3px;border-top:1px solid #eef2f6;direction:ltr;text-align:right}
+table.mt td:first-child{direction:rtl}
+.drop{border:2px dashed #b8cbe0;border-radius:18px;padding:22px 14px;text-align:center;background:#f8fbff;color:#1f4f7a;line-height:1.6}
+.drop b{font-size:18px;display:block;margin:6px 0}
+.tip{background:#eef5fc;border:1px solid #d3e3f3;border-radius:14px;padding:10px 12px;font-size:14px;line-height:1.6;color:#2b4a6a}
+.tip.w{background:#fff6ea;border-color:#f3d6a8;color:#7a4b00}
+/* nav */
+nav{position:fixed;bottom:0;left:0;right:0;z-index:30;background:#fff;border-top:1px solid #e3e9f0;display:flex;justify-content:space-around;padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+nav button{border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12px;color:#7a8a9c;padding:4px 8px;min-width:58px}
+nav button.on{color:#1f4f7a;font-weight:700}
+nav button.add{background:#1f4f7a;color:#fff;border-radius:16px;margin-top:-18px;padding:9px 12px;box-shadow:0 4px 12px rgba(31,79,122,.35)}
+/* modal */
+#ov{position:fixed;inset:0;background:rgba(10,20,35,.45);z-index:50;display:flex;align-items:flex-end;justify-content:center;animation:fi .15s}
+@keyframes fi{from{opacity:0}}
+.sheet{background:#fff;width:100%;max-width:680px;border-radius:22px 22px 0 0;max-height:92vh;display:flex;flex-direction:column;animation:su .2s}
+@keyframes su{from{transform:translateY(40px)}}
+.sheet .sb{overflow-y:auto;padding:18px 16px 8px;-webkit-overflow-scrolling:touch}
+.sheet .sf{padding:8px 16px calc(14px + env(safe-area-inset-bottom));border-top:1px solid #eef2f6}
+.sheet .sf .btns{margin-top:0}
+.sheet h3{margin:0 0 10px;font-size:20px;color:#1f4f7a}
+.sheet p{line-height:1.6;margin:6px 0}
+label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight:500}
+.catgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
+.catgrid button{border:1.5px solid #e3e9f0;background:#fff;border-radius:12px;padding:9px;display:flex;align-items:center;gap:8px;font-size:14px;text-align:right}
+.catgrid button.on{border-color:#1f4f7a;background:#eef5fc;font-weight:700}
+#toast{position:fixed;bottom:calc(84px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%) translateY(20px);background:#1a2533;color:#fff;border-radius:14px;padding:11px 16px;font-size:15px;opacity:0;pointer-events:none;transition:.25s;z-index:60;max-width:90vw;text-align:center}
+#toast.on{opacity:1;transform:translateX(-50%)}
+#busy{position:fixed;inset:0;background:rgba(255,255,255,.85);z-index:70;display:none;align-items:center;justify-content:center;flex-direction:column;gap:14px;font-size:17px;color:#1f4f7a;text-align:center;padding:20px}
+#busy.on{display:flex}
+.spin{width:44px;height:44px;border:4px solid #d6e0ea;border-top-color:#1f4f7a;border-radius:50%;animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+#updBar{display:none;position:fixed;top:0;left:0;right:0;z-index:80;background:#1e8a5a;color:#fff;text-align:center;padding:calc(env(safe-area-inset-top) + 9px) 10px 9px;font-weight:700}
+.kv{display:flex;justify-content:space-between;padding:6px 0;font-size:15px}
+.kv span:last-child{direction:ltr;font-weight:700}
+.pill{display:inline-block;border-radius:8px;padding:2px 8px;font-size:12.5px;background:#eef2f6;color:#4a5a6c}
+</style>
+</head>
+<body>
+<div id="updBar">גרסה חדשה מוכנה – לעדכן עכשיו</div>
+<header>
+  <div>
+    <h1>כיס חכם <span id="syncDot"></span></h1>
+    <div class="sub" id="hSub">ניהול חכם של הכסף בבית</div>
+  </div>
+  <button class="hbtn" id="hImport"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>ייבוא</button>
+</header>
+<main>
+  <section class="view on" id="v-home"></section>
+  <section class="view" id="v-tx"></section>
+  <section class="view" id="v-ins"></section>
+  <section class="view" id="v-set"></section>
+</main>
+<nav>
+  <button data-v="home" class="on"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>בית</button>
+  <button data-v="tx"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>תנועות</button>
+  <button data-v="imp" class="add"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>ייבוא</button>
+  <button data-v="ins"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg>תובנות</button>
+  <button data-v="set"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>הגדרות</button>
+</nav>
+<input type="file" id="fileIn" accept=".xlsx,.xls,.csv,.pdf,image/*,application/pdf,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" multiple hidden>
+<div id="toast"></div>
+<div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
+<script>
+'use strict';
+const VERSION = '1.0';
+const WHATSNEW = [
+  'קריאת דפי בנק ופירוטי אשראי של מקס וכאל – מאקסל, CSV או PDF',
+  'כל תנועה מקוטלגת לבד, והמערכת לומדת מכל תיקון שלך',
+  '"כמה נשאר לי החודש" – לפי ההכנסות, ההוצאות הקבועות והתשלומים',
+  'תובנות: איפה מגזימים, מנויים, תשלומים פתוחים, עמלות, מסגרת ומינוס',
+  'חשבון משותף לבני הזוג – אותו קוד של סל חכם'
+];
+const LS = 'kis_chacham_v1', SAL_LS = 'chai_sal_chacham_v1';
+const SYNC_URL = 'https://script.google.com/macros/s/AKfycbwqSmEeN97v537qYoUtxgf_QeKi45abSwOuSLvyc_2Yn4DZ_zJZseLJ5LTsfEW573X8rA/exec';
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const pad = n => String(n).padStart(2, '0');
+const ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+const money = (n, sign) => { const v = Math.round(n || 0); const s = Math.abs(v).toLocaleString('he-IL'); return (v < 0 ? '-' : (sign && v > 0 ? '+' : '')) + s + ' ₪'; };
+const HEB_M = ['ינואר','פברואר','מרץ','אפריל','מאי','יוני','יולי','אוגוסט','ספטמבר','אוקטובר','נובמבר','דצמבר'];
+
+/* ---------- קטגוריות ---------- */
+const CATS = [
+  ['super','סופר ומכולת','#2e7d5b'],['food','אוכל בחוץ ומשלוחים','#e07a2f'],['fuel','דלק ורכב','#5d6d7e'],['transport','תחבורה וחניה','#7f8c8d'],
+  ['health','בריאות ופארם','#16a085'],['comm','תקשורת ואינטרנט','#8e44ad'],['bills','חשמל, מים, גז וארנונה','#f1c40f'],['insur','ביטוחים','#34495e'],
+  ['kids','ילדים וחינוך','#ff8fab'],['cloth','ביגוד והנעלה','#c0392b'],['home','בית וריהוט','#a0522d'],['online','קניות ברשת','#ff6f61'],
+  ['subs','מנויים ואפליקציות','#9b59b6'],['charity','צדקה ותרומות','#d4a017'],['leisure','פנאי, חופשות ובילוי','#3498db'],['gifts','מתנות ואירועים','#e84393'],
+  ['cash','משיכת מזומן','#95a5a6'],['transfer','העברות, ביט ופייבוקס','#6c7a89'],['loan','הלוואות ומשכנתא','#7b241c'],['rent','שכירות','#6e2c00'],
+  ['fees','עמלות וריבית','#b03a2e'],['cardpay','חיוב כרטיס אשראי','#aab7c4'],['save','חיסכון והשקעות','#1abc9c'],['other','שונות','#bdc3c7'],
+  ['salary','משכורת','#1e8a5a'],['allow','קצבאות וביטוח לאומי','#27ae60'],['incother','הכנסה אחרת','#58d68d']
+];
+const CATMAP = Object.fromEntries(CATS.map(([id, n, c]) => [id, {id, name: n, color: c}]));
+const INCOME_CATS = ['salary','allow','incother'];
+const NOSPEND = ['cardpay','save'];
+// מילות מפתח – מהספציפי לכללי
+const KW = [
+  ['comm', /רמי לוי תקשורת|פרטנר|partner|סלקום|cellcom|פלאפון|pelephone|הוט מובייל|hot mobile|\bhot\b|הוט |yes |בזק|bezeq|גולן טלקום|golan|012|019|we4g|אקספון|xphone|וואלה מובייל|טריפל|internet|אינטרנט|סטינג|sting/i],
+  ['super', /רמי לוי|שופרסל|shufersal|יוחננוף|ויקטורי|victory|אושר עד|יש חסד|חצי חינם|טיב טעם|מגה |מגה בעיר|קרפור|carrefour|מעיין 2000|מעיין אלפיים|סופר|מכולת|מינימרקט|מרכול|יינות ביתן|זול ובגדול|קשת טעמים|פרש מרקט|am:pm|ampm|פירות|ירקות|ירקן|מאפי|מאפיה|לחם|קצביה|אטליז|בשר|עוף|דגים|מעדני|נוני|super|market|גרין|מחסני השוק|היפר|חסד|בר כל|כל בו/i],
+  ['food', /וולט|wolt|תן ביס|10bis|ten bis|משלוחה|cibus|סיבוס|מסעד|פיצה|pizza|שווארמה|פלאפל|בורגר|burger|מקדונלד|mcdonald|ארומה|aroma|קפה|cafe|coffee|לנדוור|גרג|סושי|sushi|גלידה|קונדיטורי|שניצל|חומוס|דומינוס|domino|kfc|ג'חנון|בייקרי|bakery|ביסטרו|grill|גריל|מטבח/i],
+  ['fuel', /פז |\bפז\b|paz|סונול|sonol|דור אלון|dor alon|דלק |\bדלק\b|ten |yellow|אלונית|מוסך|צמיגים|טסט|רישוי|משרד הרישוי|ליסינג|שלמה סיקסט|אוטו |רכב/i],
+  ['transport', /רב קו|רב-קו|rav kav|מוביט|moovit|גט טקסי|gett|יאנגו|yango|רכבת|אגד|egged|דן |קווים|אפיקים|סופרבוס|פנגו|pango|סלופארק|cellopark|חניון|חניה|חנייה|כביש 6|כביש6|derech eretz|נתיבי|מונית|טקסי/i],
+  ['health', /מכבי|כללית|מאוחדת|לאומית|סופר-פארם|סופר פארם|super-pharm|superpharm|ניו פארם|new pharm|בית מרקחת|פארם|רופא|מרפאה|שיניים|אופטיקה|משקפיים|בית חולים|הדסה|שערי צדק|מעבדה|פיזיותרפיה/i],
+  ['bills', /חברת החשמל|חשמל לישראל|חח"י|iec|הגיחון|מי |מים|תאגיד|עיריי|ארנונה|אמישראגז|פזגז|סופרגז|גז |ועד בית|דמי ניהול בניין|מי אביבים|מי שבע|מי רעננה|electric|גיחון/i],
+  ['insur', /ביטוח(?! לאומי)|הראל|מגדל|כלל |הפניקס|מנורה|איילון|הכשרה|ביטוח ישיר|direct|שומרה|ליברה|libra|wesure|aig/i],
+  ['kids', /גן |גנון|צהרון|מעון|בית ספר|בי"ס|ישיבה|תלמוד תורה|ת"ת|סמינר|חוגים|חוג |צעצוע|טויס|toys|שילב|כרמל טויס|אגם|מטפלת|בייביסיטר|קייטנה|ספרי לימוד/i],
+  ['cloth', /פוקס|fox|קסטרו|castro|h&m|זארה|zara|גולף|golf|רנואר|renuar|טרמינל|נעל|shoes|מגפר|עדיקה|adika|תמנון|אמריקן איגל|נייק|nike|אדידס|adidas|ביגוד|אופנה|יוניקלו|מנגו|mango|הודיס|הוניגמן|לאקוסט|סקופ|גלי |פול אנד בר|לב בגד/i],
+  ['home', /ace|איס |הום סנטר|home center|איקאה|ikea|ksp|באג |bug |מחסני חשמל|אייבורי|ivory|ש\. ?ושות|ריהוט|רהיט|כלי בית|נעמן|naaman|פלטפורמה|גולד|מטבחים|טמבור|כלבו|max stock|מקס סטוק|ריהוט|שטיח|וילון|אינטרסטיל|יודה|home/i],
+  ['online', /aliexpress|עליאקספרס|amazon|אמזון|ebay|shein|שיין|temu|טמו|iherb|asos|next |paypal|פייפאל|wish/i],
+  ['subs', /netflix|נטפליקס|spotify|ספוטיפיי|apple\.com|itunes|google|youtube|disney|דיסני|icloud|microsoft|adobe|openai|chatgpt|anthropic|claude|canva|dropbox|zoom|סלקום tv|yes plus|פרטנר tv|nowtv|זאפ|מנוי/i],
+  ['charity', /צדקה|תרומ|עמות|קרן |ע"ר|ער"|כולל|ישיבת|מוסדות|בית כנסת|חסד |גמ"ח|גמח|קופת העיר|ידידים|לב חב"ד|מעשר/i],
+  ['leisure', /סינמה|cinema|יס פלאנט|קולנוע|הופעה|כרטיסים|eventim|לאן|leaan|מלון|hotel|booking|airbnb|צימר|אל על|el al|ישראייר|ארקיע|טיסה|fly|ספא|לונה|מוזיאון|גן חיות|ספארי|כושר|הולמס|holmes|ספורט|בריכה|קאנטרי/i],
+  ['gifts', /פרחים|זר |מתנה|מתנות|תכשיט|שעון|אירוע|אולם|צלם|הזמנות|גיפט|gift|בי די|קשת|כרטיס מתנה/i],
+  ['cash', /משיכ|כספומט|מזומן|atm|בנקט/i],
+  ['transfer', /\bbit\b|ביט |ביט$|בִּיט|פייבוקס|paybox|pepper pay|העברה|העב'|העברת|הוראת קבע ל|זיכוי מ|העברה מ/i],
+  ['loan', /הלוואה|הלוואת|החזר הלוואה|משכנתא|משכנתה|פרעון|פירעון|משכן|טפחות|מימון ישיר|blender|בלנדר/i],
+  ['rent', /שכירות|שכר דירה|שכ"ד|דמי שכירות/i],
+  ['fees', /עמלה|עמלת|עמ'|דמי ניהול|דמי כרטיס|ריבית|ריב'|דמי חבר|דמי שימוש|עמלות|חריגה מאשראי|הוצאות משפטיות/i],
+  ['save', /חיסכון|חסכון|פיקדון|פקדון|קופת גמל|קרן השתלמות|השקעה|ני"ע|ניירות ערך|תיק השקעות|אלטשולר|מיטב|פסגות/i]
+];
+const CARD_ISSUERS = [['max', /מקס|max it|maxit|לאומי קארד|לאומי כרטיסי/i], ['cal', /כאל|cal |ויזה כאל|visa cal|כרטיסי אשראי לישראל/i], ['isra', /ישראכרט|isracard|אמריקן אקספרס|american express|אמקס|דיינרס|diners/i]];
+// קטגוריות של מקס/כאל ← שלנו
+const HINT = [[/מזון|צריכה|סופר|מרכולים/, 'super'], [/מסעד|קפה|ברים|מזון מהיר/, 'food'], [/דלק|רכב|תחבורה/, 'fuel'], [/רפואה|מרקחת|בריאות|קוסמטיקה/, 'health'],
+  [/תקשורת|מחשבים|סלולר/, 'comm'], [/ביטוח/, 'insur'], [/אופנה|ביגוד|הנעלה/, 'cloth'], [/עיצוב הבית|ריהוט|חשמל ואלקטרוניקה|בית וגן/, 'home'],
+  [/פנאי|בידור|ספורט|תיירות|טיסות|מלונ/, 'leisure'], [/עירייה|ממשלה|מוסדות/, 'bills'], [/חינוך|ילדים|צעצועים/, 'kids'], [/תרומ/, 'charity'], [/משיכת מזומן/, 'cash']];
+
+/* ---------- מצב ---------- */
+let K;
+function defaults(){
+  return {v: 1, tx: [], rules: {}, fixed: [], acct: {frame: 0, balance: null, balDate: null, mt: 0}, goal: {savePct: 10, mt: 0},
+    cfg: {cycleDay: 1, mt: 0}, imports: [], tomb: {}, sync: null, settings: {aiKey: '', aiModel: 'gemini-3.5-flash', myName: ''}, seenVersion: '', onb: {}};
+}
+function load(){
+  let s = null; try { s = JSON.parse(localStorage.getItem(LS)); } catch(_) {}
+  K = Object.assign(defaults(), s || {});
+  for (const k of ['acct','goal','cfg','settings','onb']) K[k] = Object.assign(defaults()[k], K[k] || {});
+}
+let saveT = null;
+function save(noSync){
+  try { localStorage.setItem(LS, JSON.stringify(K)); } catch(e){ toast('הזיכרון בטלפון מלא – כדאי למחוק ייבואים ישנים'); }
+  if (!noSync && K.sync && K.sync.code){ K.sync.dirty = true; try { localStorage.setItem(LS, JSON.stringify(K)); } catch(_) {} clearTimeout(saveT); saveT = setTimeout(() => syncNow(), 2500); }
+}
+function salState(){ try { return JSON.parse(localStorage.getItem(SAL_LS)) || null; } catch(_) { return null; } }
+function aiKey(){ if (K.settings.aiKey) return K.settings.aiKey; const s = salState(); return (s && s.settings && s.settings.aiKey) || ''; }
+
+/* ---------- עזרים ---------- */
+function toast(t){ const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('on'), 2600); }
+function busy(on, t){ $('#busy').classList.toggle('on', !!on); if (t) $('#busyTx').textContent = t; }
+let modalPushed = false;
+function modal(html, init){
+  closeModal(true);
+  const ov = document.createElement('div'); ov.id = 'ov';
+  ov.innerHTML = `<div class="sheet">${html}</div>`;
+  ov.addEventListener('click', e => { if (e.target === ov || e.target.closest('[data-close]')) closeModal(); });
+  document.body.appendChild(ov);
+  if (!modalPushed){ history.pushState({m: 1}, ''); modalPushed = true; }
+  if (init) init(ov);
+  return ov;
+}
+function closeModal(keep){ const ov = $('#ov'); if (ov) ov.remove(); if (!keep && modalPushed){ modalPushed = false; ignorePop = true; history.back(); } }
+let ignorePop = false;
+window.addEventListener('popstate', () => {
+  if (ignorePop){ ignorePop = false; return; }
+  if ($('#ov')){ modalPushed = false; $('#ov').remove(); return; }
+  if (curView !== 'home'){ show('home', true); }
+});
+function normDesc(s){ return String(s || '').replace(/[‎‏"'`״׳]/g, '').replace(/\s+/g, ' ').trim(); }
+function mkey(s){ return normDesc(s).toLowerCase().replace(/[0-9#*\/\\\-_.:,()]+/g, ' ').replace(/\s+/g, ' ').trim().split(' ').slice(0, 3).join(' '); }
+function cardIssuer(s){ for (const [id, rx] of CARD_ISSUERS) if (rx.test(s)) return id; return ''; }
+function ymOf(d){ return d.slice(0, 7); }
+// חודש חשבון לפי יום תחילה
+function cycleOf(dstr){
+  const cd = Math.min(28, Math.max(1, +K.cfg.cycleDay || 1));
+  const [y, m, d] = dstr.split('-').map(Number);
+  let sy = y, sm = m; if (d < cd){ sm--; if (sm < 1){ sm = 12; sy--; } }
+  return sy + '-' + pad(sm);
+}
+function cycleRange(key){
+  const cd = Math.min(28, Math.max(1, +K.cfg.cycleDay || 1));
+  const [y, m] = key.split('-').map(Number);
+  const s = new Date(y, m - 1, cd), e = new Date(y, m, cd - 1);
+  return {s, e, label: cd === 1 ? `${HEB_M[m - 1]} ${y}` : `${cd}/${m} – ${e.getDate()}/${e.getMonth() + 1}`};
+}
+function shiftKey(key, n){ let [y, m] = key.split('-').map(Number); m += n; while (m < 1){ m += 12; y--; } while (m > 12){ m -= 12; y++; } return y + '-' + pad(m); }
+
+/* ---------- קטלוג ---------- */
+function categorize(desc, amt, hint, src){
+  const k = mkey(desc);
+  if (K.rules[k] && K.rules[k].cat) return K.rules[k].cat;
+  const d = normDesc(desc);
+  if (src === 'bank' && cardIssuer(d) && amt < 0 && !/הלוואה/.test(d)) return 'cardpay';
+  if (amt > 0){
+    if (/משכורת|שכר|salary|מעסיק|שכ"ע/i.test(d)) return 'salary';
+    if (/ביטוח לאומי|בטוח לאומי|קצב|מענק|נקודות זיכוי|מס הכנסה החזר|החזר מס/i.test(d)) return 'allow';
+    if (/משיכ|כספומט/.test(d)) return 'cash';
+    for (const [c, rx] of KW) if ((c === 'transfer' || c === 'save' || c === 'loan') && rx.test(d)) return c === 'save' ? 'save' : c === 'loan' ? 'incother' : 'transfer';
+    if (src !== 'bank') return 'other'; // זיכוי בכרטיס
+    return 'incother';
+  }
+  if (/ביטוח לאומי|בטוח לאומי/.test(d)) return 'insur';
+  for (const [c, rx] of KW) if (rx.test(d)) return c;
+  if (hint) for (const [rx, c] of HINT) if (rx.test(hint)) return c;
+  return 'other';
+}
+function catOf(t){ return CATMAP[t.cat] || CATMAP.other; }
+
+/* ---------- זיהוי טבלאות מקבצים ---------- */
+function parseDateAny(v){
+  if (v == null || v === '') return null;
+  if (v instanceof Date && !isNaN(v)) return ymd(v);
+  if (typeof v === 'number'){
+    if (v > 20000 && v < 80000){ const d = new Date(Math.round((v - 25569) * 864e5)); return ymd(new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())); }
+    return null;
+  }
+  const s = String(v).trim();
+  let m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})/);
+  if (m){ let y = +m[3]; if (y < 100) y += 2000; const d = +m[1], mo = +m[2]; if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31) return y + '-' + pad(mo) + '-' + pad(d); }
+  m = s.match(/^(\d{4})[\/.\-](\d{1,2})[\/.\-](\d{1,2})/);
+  if (m) return m[1] + '-' + pad(+m[2]) + '-' + pad(+m[3]);
+  return null;
+}
+function parseNum(v){
+  if (v == null || v === '') return null;
+  if (typeof v === 'number') return v;
+  let s = String(v).replace(/[₪\s‎‏]|ש"ח|NIS|ILS/gi, '');
+  let neg = /^-|-$|^\(.*\)$/.test(s);
+  s = s.replace(/[()\-]/g, '').replace(/,/g, '');
+  if (!/^\d+(\.\d+)?$/.test(s)) return null;
+  return neg ? -parseFloat(s) : parseFloat(s);
+}
+const H = {
+  date: /^תאריך( ה?עסקה| רכישה| פעולה)?$|^תאריך$|תאריך עסקה|תאריך רכישה|^date$/i,
+  dateAny: /תאריך/,
+  chg: /תאריך חיוב|מועד חיוב|תאריך ערך/,
+  desc: /שם בית ה?עסק|בית עסק|תיאור|תאור|פרטים|הפעולה|סוג פעולה|פעולה|description|merchant/i,
+  amtChg: /סכום חיוב|סכום לחיוב|חיוב בש"ח|סכום בש"ח/,
+  amt: /^סכום|סכום עסקה|סכום הקנייה|סכום פעולה|amount/i,
+  debit: /^חובה$|בחובה|^חיוב$|הוצאה|debit/i,
+  credit: /^זכות$|בזכות|^זיכוי$|הכנסה|credit/i,
+  bal: /יתרה|balance/i,
+  notes: /הערות|פירוט נוסף|פרטים נוספים|סוג עסקה|תשלום|notes/i,
+  card4: /4 ספרות|ספרות אחרונות|מספר כרטיס|כרטיס/,
+  hint: /קטגוריה|ענף/
+};
+function findCols(row){
+  const cells = row.map(c => normDesc(c));
+  const pick = (rx, avoid) => cells.findIndex((c, i) => c && rx.test(c) && !(avoid || []).includes(i));
+  const col = {};
+  col.date = pick(H.date); if (col.date < 0) col.date = cells.findIndex(c => H.dateAny.test(c) && !H.chg.test(c));
+  if (col.date < 0) col.date = pick(H.dateAny);
+  col.chg = cells.findIndex((c, i) => H.chg.test(c) && i !== col.date);
+  col.amtChg = pick(H.amtChg);
+  col.amt = col.amtChg >= 0 ? col.amtChg : pick(H.amt);
+  col.debit = pick(H.debit, [col.amt]); col.credit = pick(H.credit, [col.amt, col.debit]);
+  col.bal = pick(H.bal);
+  col.desc = (() => { const order = [/שם בית ה?עסק|בית עסק/, /תיאור|תאור/, /פרטים|הפעולה|סוג פעולה|פעולה/, /description|merchant/i]; for (const rx of order){ const i = cells.findIndex((c, j) => rx.test(c) && j !== col.date && j !== col.chg && !H.notes.test(c) || (rx.test(c) && /הפעולה/.test(c))); if (i >= 0) return i; } return -1; })();
+  col.notes = cells.findIndex((c, i) => H.notes.test(c) && i !== col.desc);
+  col.card4 = cells.findIndex((c, i) => H.card4.test(c) && !H.notes.test(c) && i !== col.desc && i !== col.amt);
+  col.hint = pick(H.hint);
+  const ok = col.date >= 0 && col.desc >= 0 && (col.amt >= 0 || col.debit >= 0 || col.credit >= 0);
+  return ok ? col : null;
+}
+function detectSource(allText, fileName, cols){
+  const t = (fileName + ' ' + allText).toLowerCase();
+  if (/מקס|max\b|maxit|max it|לאומי קארד/.test(t) && !/יתרה/.test(allText.slice(0, 2000))) return 'max';
+  if (/כאל|\bcal\b|visa cal|ויזה כאל/.test(t) && !/יתרה/.test(allText.slice(0, 2000))) return 'cal';
+  if (/ישראכרט|isracard|אמריקן אקספרס/.test(t)) return 'isra';
+  if (cols && (cols.bal >= 0 || cols.debit >= 0 || cols.credit >= 0)) return 'bank';
+  if (/שם בית/.test(allText)) return 'card';
+  return 'bank';
+}
+const SRC_NAME = {bank: 'בנק', max: 'מקס', cal: 'כאל', isra: 'ישראכרט', card: 'כרטיס אשראי', other: 'אחר'};
+function instOf(s){
+  s = String(s || '');
+  let m = s.match(/תשלום\s*(\d+)\s*(?:מתוך|מ-|מ|\/)\s*(\d+)/) || s.match(/(\d+)\s*מתוך\s*(\d+)/) || s.match(/\b(\d{1,2})\s*\/\s*(\d{1,2})\b(?!\s*\/)/);
+  if (m){ const n = +m[1], of = +m[2]; if (of > 1 && n >= 1 && n <= of && of <= 72) return [n, of]; }
+  return null;
+}
+function tablesFromAoa(aoa, fileName){
+  const out = [];
+  const allText = aoa.slice(0, 40).map(r => r.join(' ')).join(' ');
+  let i = 0;
+  while (i < aoa.length){
+    const cols = findCols(aoa[i] || []);
+    if (!cols){ i++; continue; }
+    const rows = [];
+    let j = i + 1, misses = 0;
+    for (; j < aoa.length; j++){
+      const r = aoa[j] || [];
+      const d = parseDateAny(r[cols.date]);
+      if (!d){ if (findCols(r)) break; if (++misses > 6 && rows.length) break; continue; }
+      misses = 0;
+      const desc = normDesc(r[cols.desc]);
+      let amt = null;
+      if (cols.debit >= 0 || cols.credit >= 0){
+        const db = parseNum(r[cols.debit]), cr = parseNum(r[cols.credit]);
+        if (db) amt = -Math.abs(db); else if (cr) amt = Math.abs(cr);
+        else if (cols.amt >= 0) amt = parseNum(r[cols.amt]);
+      } else amt = parseNum(r[cols.amt]);
+      if (amt == null || !desc && !amt) continue;
+      rows.push({d, desc, amt, chg: cols.chg >= 0 ? parseDateAny(r[cols.chg]) : null, bal: cols.bal >= 0 ? parseNum(r[cols.bal]) : null,
+        notes: cols.notes >= 0 ? normDesc(r[cols.notes]) : '', card4: cols.card4 >= 0 ? String(r[cols.card4] || '').replace(/\D/g, '').slice(-4) : '', hint: cols.hint >= 0 ? normDesc(r[cols.hint]) : ''});
+    }
+    if (rows.length){
+      // חיפוש טקסט סביב הטבלה לזיהוי המקור
+      const around = aoa.slice(Math.max(0, i - 12), i + 1).map(r => r.join(' ')).join(' ');
+      const src = detectSource(around + ' ' + allText, fileName, cols);
+      out.push({src, rows, cols, title: around.slice(0, 120)});
+    }
+    i = j;
+  }
+  return out;
+}
+// מחפש מסגרת אשראי בטקסט של הקובץ
+function findFrame(text){
+  const m = String(text).match(/מסגרת(?: אשראי| חח"ד| בחשבון)?[^\d\-]{0,25}(-?[\d,]{3,9}(?:\.\d+)?)/);
+  if (m){ const v = Math.abs(parseNum(m[1])); if (v >= 500 && v <= 500000) return v; }
+  return null;
+}
+function loadXLSX(){
+  if (window.XLSX) return Promise.resolve();
+  return new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'xlsx.full.min.js'; s.onload = res; s.onerror = () => rej(new Error('xlsx')); document.head.appendChild(s); });
+}
+async function readSheetFile(file){
+  await loadXLSX();
+  const buf = await file.arrayBuffer();
+  let wb;
+  if (/\.csv$/i.test(file.name)){
+    let txt = new TextDecoder('utf-8').decode(buf);
+    if (/�/.test(txt)) txt = new TextDecoder('windows-1255').decode(buf);
+    wb = XLSX.read(txt, {type: 'string', cellDates: true, raw: false});
+  } else wb = XLSX.read(buf, {type: 'array', cellDates: true});
+  let tables = [], text = '';
+  for (const name of wb.SheetNames){
+    const aoa = XLSX.utils.sheet_to_json(wb.Sheets[name], {header: 1, raw: true, defval: ''});
+    text += ' ' + aoa.slice(0, 60).map(r => r.join(' ')).join(' ');
+    tables = tables.concat(tablesFromAoa(aoa, file.name + ' ' + name));
+  }
+  return {tables, frame: findFrame(text), text};
+}
+/* ---------- PDF / צילום → Gemini ---------- */
+const AI_PROMPT = `זה דף חשבון בנק ישראלי או פירוט חיובי כרטיס אשראי (מקס, כאל, ישראכרט וכו').
+החזר JSON בלבד במבנה:
+{"source":"bank|max|cal|isra|card","bank_name":"","frame":מספר או null,"balance":מספר או null,"balance_date":"YYYY-MM-DD" או null,
+"rows":[{"date":"YYYY-MM-DD","charge_date":"YYYY-MM-DD או null","desc":"שם בית העסק / תיאור הפעולה","amount":מספר,"balance":מספר או null,"notes":"למשל תשלום 2 מתוך 6","card4":""}]}
+כללים: amount שלילי להוצאה/חובה, חיובי להכנסה/זכות/זיכוי. בכרטיס אשראי כל עסקה רגילה היא שלילית, זיכוי חיובי. השתמש בסכום החיוב בשקלים.
+העתק כל שורת תנועה, אחת אחת, בלי לדלג ובלי סיכומים ובלי שורות "סה"כ". frame = מסגרת האשראי בחשבון אם מופיעה. balance = היתרה האחרונה בדף.`;
+async function readAiFile(file){
+  const key = aiKey();
+  if (!key) throw new Error('nokey');
+  const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(file); });
+  const mime = file.type || (/\.pdf$/i.test(file.name) ? 'application/pdf' : 'image/jpeg');
+  const models = [K.settings.aiModel || 'gemini-3.5-flash', 'gemini-3.5-flash-lite'];
+  let lastErr;
+  for (const model of [...new Set(models)]){
+    for (let attempt = 0; attempt < 2; attempt++){
+      try {
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({contents: [{parts: [{text: AI_PROMPT}, {inline_data: {mime_type: mime, data: b64}}]}], generationConfig: {responseMimeType: 'application/json', temperature: 0.1}})});
+        const j = await r.json();
+        if (j.error){ lastErr = new Error(j.error.message || 'ai'); if (/high demand|overloaded|unavailable|429|503/i.test(j.error.message || '') && attempt === 0){ await new Promise(s => setTimeout(s, 2500)); continue; } break; }
+        const txt = (j.candidates && j.candidates[0] && j.candidates[0].content.parts.map(p => p.text || '').join('')) || '{}';
+        const o = JSON.parse(txt.replace(/^```json|```$/g, ''));
+        const rows = (o.rows || []).map(x => ({d: parseDateAny(x.date), desc: normDesc(x.desc), amt: +x.amount, chg: parseDateAny(x.charge_date), bal: x.balance == null ? null : +x.balance, notes: normDesc(x.notes), card4: String(x.card4 || '').slice(-4), hint: ''})).filter(x => x.d && isFinite(x.amt) && x.amt);
+        let src = o.source || 'bank'; if (!SRC_NAME[src]) src = 'card';
+        const nameSrc = detectSource('', file.name, null); if (nameSrc === 'max' || nameSrc === 'cal') src = src === 'bank' && /יתרה/.test(file.name) ? 'bank' : (src === 'bank' ? src : nameSrc);
+        return {tables: rows.length ? [{src, rows, title: o.bank_name || ''}] : [], frame: o.frame ? Math.abs(+o.frame) : null, balance: o.balance, balDate: parseDateAny(o.balance_date)};
+      } catch(e){ lastErr = e; }
+    }
+  }
+  throw lastErr || new Error('ai');
+}
+
+/* ---------- ייבוא ---------- */
+function txKey(src, r){ return [src === 'bank' ? 'b' : 'c', r.d, Math.round(r.amt * 100), mkey(r.desc), (instOf(r.notes) || [0])[0]].join('|'); }
+function buildTx(table, impId){
+  const seen = {};
+  return table.rows.map(r => {
+    const base = txKey(table.src, r); const k = (seen[base] = (seen[base] || 0) + 1);
+    const src = table.src;
+    let amt = r.amt;
+    // בכרטיס: סכום חיובי בקובץ = הוצאה
+    if (src !== 'bank'){
+      const credit = /זיכוי|החזר|ביטול/.test(r.notes + ' ' + r.desc);
+      amt = credit ? Math.abs(amt) : (amt > 0 ? -amt : amt);
+      if (r.amt < 0 && !credit) amt = Math.abs(r.amt); // שורת זיכוי שלילית בקובץ
+    }
+    const inst = instOf(r.notes) || instOf(r.desc);
+    return {id: 'k' + hashStr(base + '#' + k), d: r.d, desc: r.desc, amt: Math.round(amt * 100) / 100, src, chg: r.chg || null, bal: r.bal, card4: r.card4 || '', inst,
+      note: r.notes || '', cat: categorize(r.desc, amt, r.hint, src), imp: impId, mt: Date.now()};
+  });
+}
+function hashStr(s){ let h1 = 0xdeadbeef, h2 = 0x41c6ce57; for (let i = 0; i < s.length; i++){ const c = s.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); } h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909); h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909); return (h2 >>> 0).toString(36) + (h1 >>> 0).toString(36); }
+function openImport(){
+  modal(`<div class="sb"><h3>ייבוא דף בנק או פירוט אשראי</h3>
+    <div class="drop" id="dropBox"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#2f6fa3" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 18v-6M9 15l3 3 3-3"/></svg><b>בחירת קבצים</b>אקסל, CSV או PDF – מהבנק, ממקס, מכאל<br><small>אפשר לבחור כמה קבצים יחד (למשל 3 חודשים)</small></div>
+    <div class="tip" style="margin-top:12px"><b>איך מורידים את הקובץ:</b><br>
+    <b>מקס:</b> באתר max.co.il ← פירוט עסקאות ← בחירת חודש ← "ייצוא לאקסל".<br>
+    <b>כאל:</b> באתר cal-online.co.il ← פירוט עסקאות ← "ייצוא לאקסל".<br>
+    <b>בנק:</b> באתר הבנק ← עובר ושב ← תנועות בחשבון ← בחירת תקופה ← "ייצוא לאקסל" (או PDF).<br>
+    הכי מדויק מאקסל. קובץ PDF נקרא בעזרת בינה מלאכותית ${aiKey() ? '(מוגדר)' : '– צריך מפתח Gemini בהגדרות'}.</div></div>
+    <div class="sf"><div class="btns"><button class="btn" data-close>סגירה</button></div></div>`, ov => {
+    ov.querySelector('#dropBox').onclick = () => $('#fileIn').click();
+  });
+}
+$('#fileIn').onchange = async e => {
+  const files = [...e.target.files]; e.target.value = '';
+  if (!files.length) return;
+  closeModal();
+  const res = []; let frame = null, balInfo = null;
+  for (const [n, f] of files.entries()){
+    busy(true, `קורא ${files.length > 1 ? `(${n + 1}/${files.length}) ` : ''}${f.name}...`);
+    try {
+      const isAi = /\.pdf$/i.test(f.name) || /^image\//.test(f.type) || f.type === 'application/pdf';
+      const r = isAi ? await readAiFile(f) : await readSheetFile(f);
+      if (r.frame) frame = r.frame;
+      if (r.balance != null) balInfo = {balance: +r.balance, balDate: r.balDate};
+      for (const t of r.tables) res.push(Object.assign(t, {file: f.name}));
+      if (!r.tables.length) res.push({file: f.name, err: 'notable'});
+    } catch(err){
+      res.push({file: f.name, err: err.message === 'nokey' ? 'nokey' : err.message === 'xlsx' ? 'xlsx' : 'read'});
+    }
+  }
+  busy(false);
+  reviewImport(res, frame, balInfo);
+};
+function reviewImport(res, frame, balInfo){
+  const impId = uid();
+  const good = res.filter(r => r.rows);
+  const bad = res.filter(r => r.err);
+  const existing = new Set(K.tx.map(t => t.id));
+  const groups = good.map(t => { const tx = buildTx(t, impId); const fresh = tx.filter(x => !existing.has(x.id) && !K.tomb[x.id]); fresh.forEach(x => existing.add(x.id)); return {t, tx, fresh}; });
+  const errTx = {nokey: 'קובץ PDF – צריך מפתח Gemini בהגדרות כדי לקרוא אותו', notable: 'לא מצאתי בקובץ טבלת תנועות', read: 'לא הצלחתי לקרוא את הקובץ', xlsx: 'רכיב קריאת האקסל לא נטען – בדקו אינטרנט'};
+  const total = groups.reduce((s, g) => s + g.fresh.length, 0);
+  const bankRows = groups.filter(g => g.t.src === 'bank').flatMap(g => g.tx).filter(x => x.bal != null).sort((a, b) => a.d < b.d ? -1 : 1);
+  const lastBal = balInfo || (bankRows.length ? {balance: bankRows[bankRows.length - 1].bal, balDate: bankRows[bankRows.length - 1].d} : null);
+  const hasBank = groups.some(g => g.t.src === 'bank');
+  const html = groups.map((g, gi) => {
+    const ds = g.tx.map(x => x.d).sort();
+    const sum = (f) => g.fresh.filter(f).reduce((s, x) => s + x.amt, 0);
+    const byCat = {}; g.fresh.filter(x => x.amt < 0).forEach(x => byCat[x.cat] = (byCat[x.cat] || 0) - x.amt);
+    const top = Object.entries(byCat).sort((a, b) => b[1] - a[1]).slice(0, 4);
+    return `<div class="card" style="box-shadow:none;border:1.5px solid #e3e9f0">
+      <h3>${esc(g.t.file)}</h3>
+      <div class="kv"><span>זוהה כ:</span><span style="direction:rtl"><select class="in" data-src="${gi}" style="padding:5px 8px;font-size:14px;width:auto">${['bank','max','cal','isra','card'].map(s => `<option value="${s}"${s === g.t.src ? ' selected' : ''}>${SRC_NAME[s]}</option>`).join('')}</select></span></div>
+      <div class="kv"><span>תקופה</span><span>${fmtD(ds[0])} – ${fmtD(ds[ds.length - 1])}</span></div>
+      <div class="kv"><span>תנועות חדשות</span><span>${g.fresh.length}${g.tx.length - g.fresh.length ? ` <small style="color:#6a7a8c">(${g.tx.length - g.fresh.length} כבר קיימות)</small>` : ''}</span></div>
+      <div class="kv"><span>הוצאות</span><span class="neg">${money(sum(x => x.amt < 0 && !NOSPEND.includes(x.cat)))}</span></div>
+      ${g.t.src === 'bank' ? `<div class="kv"><span>הכנסות</span><span class="pos">${money(sum(x => x.amt > 0))}</span></div>` : ''}
+      ${top.length ? `<div style="margin-top:6px;font-size:13.5px;color:#4a5a6c">${top.map(([c, v]) => `<span class="pill" style="margin:2px">${CATMAP[c].name}: ${money(v)}</span>`).join(' ')}</div>` : ''}
+    </div>`;
+  }).join('') + bad.map(b => `<div class="tip w" style="margin-bottom:8px"><b>${esc(b.file)}</b><br>${errTx[b.err]}</div>`).join('');
+  modal(`<div class="sb"><h3>${total ? `נמצאו ${total} תנועות חדשות` : 'אין תנועות חדשות לייבוא'}</h3>
+    ${html || '<p>לא נמצאו קבצים מתאימים.</p>'}
+    ${hasBank ? `<label class="f">יתרה בחשבון (לפי הדף)</label><input class="in" id="riBal" inputmode="decimal" style="direction:ltr" value="${lastBal ? lastBal.balance : ''}">
+      <label class="f">מסגרת האשראי בחשבון (כמה מותר להיות במינוס)</label><input class="in" id="riFrame" inputmode="numeric" style="direction:ltr" placeholder="למשל 10000" value="${frame || K.acct.frame || ''}">` : ''}
+    <p style="font-size:13.5px;color:#6a7a8c">כל תנועה קוטלגה לבד. אפשר לתקן קטגוריה במסך "תנועות" – והמערכת תזכור לפעם הבאה.</p></div>
+    <div class="sf"><div class="btns"><button class="btn" data-close>ביטול</button>${total ? '<button class="btn p" id="riGo" style="flex:2">ייבוא</button>' : ''}</div></div>`, ov => {
+    ov.querySelectorAll('[data-src]').forEach(sel => sel.onchange = () => {
+      const g = groups[+sel.dataset.src]; g.t.src = sel.value;
+      closeModal(true); modalPushed = true; reviewImport(res.map(r => r === g.t ? g.t : r), frame, balInfo);
+    });
+    const go = ov.querySelector('#riGo'); if (go) go.onclick = () => {
+      const all = groups.flatMap(g => g.fresh);
+      K.tx = K.tx.concat(all);
+      K.imports.push({id: impId, date: ymd(new Date()), files: groups.map(g => g.t.file).join(', '), n: all.length, src: [...new Set(groups.map(g => g.t.src))].join(',')});
+      if (hasBank){
+        const b = parseNum(ov.querySelector('#riBal').value), fr = parseNum(ov.querySelector('#riFrame').value);
+        if (b != null) Object.assign(K.acct, {balance: b, balDate: lastBal && lastBal.balDate || ymd(new Date())});
+        if (fr != null) K.acct.frame = Math.abs(fr);
+        K.acct.mt = Date.now();
+      }
+      K.onb.imported = true;
+      save(); closeModal(); renderAll(); show('home');
+      toast(`יובאו ${all.length} תנועות`);
+    };
+  });
+}
+function fmtD(d){ if (!d) return ''; const [y, m, dd] = d.split('-'); return `${+dd}/${+m}/${y.slice(2)}`; }
+
+/* ---------- חישובים ---------- */
+function liveTx(){ return K.tx; }
+function cardDetailMonths(){
+  // חודשים (לפי תאריך חיוב/עסקה) שיש בהם פירוט מכרטיס – כדי לא לספור פעמיים את החיוב בבנק
+  const s = new Set();
+  for (const t of K.tx) if (t.src !== 'bank'){ const iss = t.src === 'card' ? '*' : t.src; const d = t.chg || t.d; s.add(iss + '|' + ymOf(d)); s.add('*|' + ymOf(d)); s.add(iss + '|' + ymOf(t.d)); }
+  return s;
+}
+function isSpend(t, cdm){
+  if (t.amt >= 0) return false;
+  if (t.cat === 'save') return false;
+  if (t.cat === 'cardpay'){
+    const iss = cardIssuer(t.desc) || '*', ym = ymOf(t.d);
+    const prev = shiftKey(ym, -1);
+    return !(cdm.has(iss + '|' + ym) || cdm.has(iss + '|' + prev) || cdm.has('*|' + ym));
+  }
+  return true;
+}
+function fixedMatch(t){ return K.fixed.find(f => f.match && normDesc(t.desc).includes(f.match)); }
+function monthStats(key){
+  const cdm = cardDetailMonths();
+  const txs = K.tx.filter(t => cycleOf(t.d) === key);
+  let inc = 0, spend = 0, fixedSpent = 0; const byCat = {}, byMerch = {};
+  for (const t of txs){
+    if (t.amt > 0 && !['transfer'].includes(t.cat) && t.src === 'bank') inc += t.amt;
+    else if (t.amt > 0 && t.src === 'bank') inc += t.amt; // העברות נכנסות נחשבות הכנסה
+    if (isSpend(t, cdm)){
+      const v = -t.amt; spend += v; byCat[t.cat] = (byCat[t.cat] || 0) + v;
+      const mk = mkey(t.desc); byMerch[mk] = (byMerch[mk] || {n: t.desc, v: 0, c: 0}); byMerch[mk].v += v; byMerch[mk].c++;
+      if (fixedMatch(t)) fixedSpent += v;
+    }
+  }
+  return {key, txs, inc, spend, fixedSpent, byCat, byMerch, net: inc - spend};
+}
+function monthsWithData(){ return [...new Set(K.tx.map(t => cycleOf(t.d)))].sort(); }
+function fixedTotals(){ let inc = 0, out = 0; for (const f of K.fixed) if (f.type === 'in') inc += +f.amount || 0; else out += +f.amount || 0; return {inc, out}; }
+function installments(){
+  // עסקאות בתשלומים שעוד לא נגמרו – לפי העסקה האחרונה של כל רכישה
+  const by = {};
+  for (const t of K.tx) if (t.inst && t.amt < 0){ const k = mkey(t.desc) + '|' + t.inst[1] + '|' + Math.round(t.amt); if (!by[k] || by[k].inst[0] < t.inst[0]) by[k] = t; }
+  const now = ymOf(ymd(new Date()));
+  return Object.values(by).map(t => {
+    const left = t.inst[1] - t.inst[0];
+    const lastYm = shiftKey(ymOf(t.chg || t.d), left);
+    return {t, left, per: -t.amt, total: left * -t.amt, end: lastYm};
+  }).filter(x => x.left > 0 && x.end >= now).sort((a, b) => b.total - a.total);
+}
+function recurring(){
+  // מנויים / חיובים חוזרים: אותו בית עסק ב-2+ חודשים שונים, סכום דומה
+  const by = {};
+  for (const t of K.tx) if (t.amt < 0 && !t.inst && !['cardpay','cash','transfer','super','fuel','food'].includes(t.cat)){ const k = mkey(t.desc); (by[k] = by[k] || []).push(t); }
+  const out = [];
+  for (const [k, arr] of Object.entries(by)){
+    const months = new Set(arr.map(t => ymOf(t.d)));
+    if (months.size < 2) continue;
+    const amts = arr.map(t => -t.amt), avg = amts.reduce((a, b) => a + b, 0) / amts.length;
+    if (amts.some(a => Math.abs(a - avg) > Math.max(5, avg * 0.2))) continue;
+    out.push({k, name: arr[arr.length - 1].desc, avg, months: months.size, cat: arr[0].cat, last: arr.map(t => t.d).sort().pop()});
+  }
+  return out.sort((a, b) => b.avg - a.avg);
+}
+
+/* ---------- מסך הבית ---------- */
+let curView = 'home', curKey = null;
+function nowKey(){ return cycleOf(ymd(new Date())); }
+function show(v, fromPop){
+  if (v === 'imp'){ openImport(); return; }
+  curView = v;
+  document.querySelectorAll('.view').forEach(s => s.classList.toggle('on', s.id === 'v-' + v));
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  ({home: renderHome, tx: renderTx, ins: renderIns, set: renderSet}[v])();
+  if (!fromPop && v !== 'home') history.pushState({v}, '');
+  scrollTo(0, 0);
+}
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => show(b.dataset.v));
+$('#hImport').onclick = openImport;
+const ICON = {
+  warn: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>',
+  ok: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>',
+  info: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M12 12v4"/></svg>',
+  down: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7l6 6 4-4 8 8M21 11v6h-6"/></svg>',
+  prev: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>',
+  next: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>'
+};
+function budgetFor(key){
+  const st = monthStats(key), fx = fixedTotals();
+  const isNow = key === nowKey();
+  const income = Math.max(fx.inc, st.inc);
+  const save = Math.round(income * (+K.goal.savePct || 0) / 100);
+  // הוצאות קבועות שעוד לא ירדו = קבועות פחות מה שזוהה כקבוע
+  const fixedLeft = Math.max(0, fx.out - st.fixedSpent);
+  const varSpent = st.spend;
+  const instNext = isNow ? installments().filter(x => x.end >= key).reduce((s, x) => s + 0, 0) : 0;
+  const avail = income - fx.out - save;               // כמה מותר להוציא על משתנות (לפני שהוצא)
+  const left = income - save - fixedLeft - varSpent - instNext;
+  const r = cycleRange(key), today = new Date(); today.setHours(0, 0, 0, 0);
+  const daysLeft = isNow ? Math.max(1, Math.round((r.e - today) / 864e5) + 1) : 0;
+  return {st, fx, income, save, fixedLeft, varSpent, avail, left, daysLeft, r, isNow};
+}
+function alertsFor(key){
+  const out = [];
+  const b = budgetFor(key), st = b.st;
+  // 1. מינוס / מסגרת
+  if (K.acct.balance != null){
+    const room = K.acct.balance + (+K.acct.frame || 0);
+    if (K.acct.balance < 0 && K.acct.frame && room < K.acct.frame * 0.15) out.push(['b', `קרוב מאוד לקצה המסגרת: נשארו רק ${money(room)} עד התקרה.`, 'כדאי לעצור הוצאות שאינן הכרחיות עד ההכנסה הבאה.']);
+    else if (K.acct.balance < 0) out.push(['w', `החשבון במינוס של ${money(-K.acct.balance)}${K.acct.frame ? ` (מתוך מסגרת ${money(K.acct.frame)})` : ''}.`, 'על מינוס משלמים ריבית – כל שקל שחוזר לפלוס חוסך כסף.']);
+  }
+  if (b.isNow && b.left < 0) out.push(['b', `בקצב הנוכחי החודש ייגמר בגירעון של ${money(-b.left)}.`, 'ההוצאות כבר עברו את מה שנשאר אחרי הקבועות והחיסכון.']);
+  // 2. קטגוריות חריגות לעומת ממוצע 3 חודשים קודמים
+  const prevKeys = [1, 2, 3].map(n => shiftKey(key, -n)).filter(k => monthsWithData().includes(k));
+  if (prevKeys.length){
+    const prev = prevKeys.map(monthStats);
+    for (const [c, v] of Object.entries(st.byCat)){
+      if (['cardpay','loan','rent','insur','bills'].includes(c)) continue;
+      const avg = prev.reduce((s, p) => s + (p.byCat[c] || 0), 0) / prev.length;
+      if (avg > 150 && v > avg * 1.35 && v - avg > 200) out.push(['w', `${CATMAP[c].name}: ${money(v)} – יותר ב־${money(v - avg)} מהממוצע (${money(avg)}).`, b.isNow ? 'זה המקום הראשון להתאפק בו החודש.' : '']);
+    }
+  }
+  // 3. עמלות וריבית
+  const fees = st.byCat.fees || 0;
+  if (fees > 30) out.push(['w', `שילמת ${money(fees)} עמלות וריבית בחודש הזה.`, 'שווה לבקש מהבנק מסלול עמלות זול יותר, ולהקטין מינוס.']);
+  // 4. תשלומים פתוחים
+  const inst = installments();
+  if (inst.length){ const per = inst.reduce((s, x) => s + x.per, 0); out.push(['i', `יש ${inst.length} עסקאות בתשלומים פתוחות – ${money(per)} בכל חודש.`, 'לפני עסקה חדשה בתשלומים, כדאי לחכות שאחת מהן תסתיים.']); }
+  // 5. מזומן
+  if ((st.byCat.cash || 0) > 1000) out.push(['i', `נמשכו ${money(st.byCat.cash)} במזומן.`, 'מזומן קשה לעקוב – כדאי לרשום על מה הוא הולך.']);
+  if (!out.length && st.txs.length) out.push(['g', 'אין חריגות מיוחדות בחודש הזה.', 'ממשיכים ככה!']);
+  return out;
+}
+function renderHome(){
+  const el = $('#v-home');
+  if (!curKey) curKey = monthsWithData().includes(nowKey()) || !K.tx.length ? nowKey() : monthsWithData().pop();
+  const fx = fixedTotals();
+  const needSetup = !K.tx.length || !K.fixed.length;
+  const steps = `<div class="card"><h3>מתחילים – 3 צעדים</h3><div class="steps">
+    <div class="st${K.fixed.some(f => f.type === 'in') ? ' done' : ''}" data-go="fixed"><div class="n">1</div><div><b>הכנסות קבועות</b><small>משכורות, קצבאות – פעם אחת</small></div></div>
+    <div class="st${K.fixed.some(f => f.type === 'out') ? ' done' : ''}" data-go="fixed"><div class="n">2</div><div><b>הוצאות קבועות</b><small>שכירות/משכנתא, חשבונות, ביטוחים, גן, הלוואות</small></div></div>
+    <div class="st${K.tx.length ? ' done' : ''}" data-go="imp"><div class="n">3</div><div><b>ייבוא דף בנק ופירוטי אשראי</b><small>מקס, כאל והבנק – אקסל או PDF</small></div></div>
+  </div></div>`;
+  if (!K.tx.length && !K.fixed.length){ el.innerHTML = `<div class="hero"><div class="lbl">ברוכים הבאים ל</div><div class="big" style="direction:rtl;font-size:32px">כיס חכם</div><div class="sm">מכניסים פעם אחת את ההכנסות וההוצאות הקבועות, טוענים דף בנק ופירוט אשראי – והמערכת אומרת כמה אפשר להוציא, איפה מגזימים ואיך לא להיכנס למינוס.</div></div>` + steps; bindHome(el); return; }
+  const b = budgetFor(curKey), st = b.st;
+  const pct = b.avail > 0 ? Math.min(100, Math.round(b.varSpent / Math.max(1, b.income - b.save - (fx.out - b.fixedLeft) - b.fixedLeft) * 100)) : 100;
+  const cats = Object.entries(st.byCat).sort((a, c) => c[1] - a[1]);
+  const maxC = cats.length ? cats[0][1] : 1;
+  const al = alertsFor(curKey);
+  const room = K.acct.balance != null ? K.acct.balance + (+K.acct.frame || 0) : null;
+  el.innerHTML = `
+    <div class="mnav"><button id="mPrev">${ICON.prev}</button><b>${b.r.label}</b><button id="mNext"${curKey >= nowKey() ? ' disabled style="opacity:.35"' : ''}>${ICON.next}</button></div>
+    <div class="hero">
+      <div class="lbl">${b.isNow ? 'נשאר להוצאות החודש' : (b.left >= 0 ? 'נשאר בסוף החודש' : 'גירעון בחודש הזה')}</div>
+      <div class="big${b.left < 0 ? ' neg' : ''}">${money(b.left)}</div>
+      <div class="sm">${b.isNow ? (b.left > 0 ? `כ־<b>${money(b.left / b.daysLeft)}</b> ליום · ${b.daysLeft} ימים עד סוף החודש` : 'כדאי לעצור הוצאות לא הכרחיות') : `הכנסות ${money(st.inc)} · הוצאות ${money(st.spend)}`}</div>
+      ${b.income ? `<div class="bar"><i style="width:${Math.max(3, pct)}%;${pct >= 100 ? 'background:#ff8a80' : ''}"></i></div><div class="sm" style="margin-top:6px;font-size:12.5px">הוצאת ${money(st.spend)} · חיסכון מתוכנן ${money(b.save)}</div>` : '<div class="sm" style="margin-top:8px;font-size:13px">הגדירו הכנסות קבועות כדי לחשב כמה נשאר</div>'}
+    </div>
+    <div class="trio">
+      <div><small>הכנסות</small><b class="pos">${money(b.income)}</b></div>
+      <div><small>הוצאות</small><b class="neg">${money(st.spend)}</b></div>
+      <div><small>${b.isNow ? 'קבועות שעוד ירדו' : 'נטו'}</small><b>${b.isNow ? money(b.fixedLeft) : money(st.net)}</b></div>
+    </div>
+    ${K.acct.balance != null ? `<div class="card"><h3>מצב החשבון בבנק <span class="r">נכון ל־${fmtD(K.acct.balDate)}</span></h3>
+      <div class="kv"><span>יתרה</span><span class="${K.acct.balance < 0 ? 'neg' : 'pos'}">${money(K.acct.balance)}</span></div>
+      ${K.acct.frame ? `<div class="kv"><span>מסגרת</span><span>${money(-K.acct.frame)}</span></div><div class="kv"><span>מרחק מתקרת המסגרת</span><span class="${room < K.acct.frame * .2 ? 'neg' : ''}">${money(room)}</span></div>` : ''}
+    </div>` : ''}
+    <div class="card"><h3>תובנות לחודש</h3>${al.map(([t, a, s]) => `<div class="alert ${t}"><div class="ic">${ICON[t === 'g' ? 'ok' : t === 'i' ? 'info' : 'warn']}</div><div>${esc(a)}${s ? `<small>${esc(s)}</small>` : ''}</div></div>`).join('')}</div>
+    <div class="card"><h3>לאן הולך הכסף <span class="r">${st.txs.length} תנועות</span></h3>
+      ${cats.length ? cats.map(([c, v]) => `<div class="catrow" data-cat="${c}"><span class="nm"><span class="dot" style="background:${CATMAP[c].color}"></span> ${CATMAP[c].name}</span><span class="tr"><i style="width:${Math.max(2, v / maxC * 100)}%;background:${CATMAP[c].color}"></i></span><span class="v">${money(v)}</span></div>`).join('') : '<div class="empty">אין עדיין תנועות בחודש הזה</div>'}
+    </div>
+    ${needSetup ? steps : ''}`;
+  bindHome(el);
+}
+function bindHome(el){
+  const p = el.querySelector('#mPrev'), n = el.querySelector('#mNext');
+  if (p) p.onclick = () => { curKey = shiftKey(curKey, -1); renderHome(); };
+  if (n) n.onclick = () => { if (curKey < nowKey()){ curKey = shiftKey(curKey, 1); renderHome(); } };
+  el.querySelectorAll('[data-cat]').forEach(r => r.onclick = () => { txFilter = {cat: r.dataset.cat, key: curKey, q: ''}; show('tx'); });
+  el.querySelectorAll('[data-go]').forEach(r => r.onclick = () => r.dataset.go === 'imp' ? openImport() : (show('set'), setTimeout(() => { const x = $('#fxBox'); if (x) x.scrollIntoView({block: 'start'}); }, 100)));
+}
+
+/* ---------- תנועות ---------- */
+let txFilter = {cat: '', key: '', q: '', src: ''};
+function renderTx(){
+  const el = $('#v-tx');
+  const months = monthsWithData().reverse();
+  if (!txFilter.key && months.length) txFilter.key = months.includes(nowKey()) ? nowKey() : months[0];
+  const q = (txFilter.q || '').trim();
+  let list = K.tx.filter(t => (!txFilter.key || txFilter.key === 'all' || cycleOf(t.d) === txFilter.key) && (!txFilter.cat || t.cat === txFilter.cat) && (!txFilter.src || (txFilter.src === 'card' ? t.src !== 'bank' : t.src === txFilter.src)) && (!q || t.desc.includes(q) || String(Math.abs(t.amt)).includes(q)));
+  list.sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : 0);
+  const cdm = cardDetailMonths();
+  const sum = list.reduce((s, t) => s + (isSpend(t, cdm) ? t.amt : t.amt > 0 ? t.amt : 0), 0);
+  el.innerHTML = `<div class="toolbar">
+      <select class="in" id="fM" style="flex:1"><option value="all">כל החודשים</option>${months.map(k => `<option value="${k}"${k === txFilter.key ? ' selected' : ''}>${cycleRange(k).label}</option>`).join('')}</select>
+      <select class="in" id="fC" style="flex:1"><option value="">כל הקטגוריות</option>${CATS.map(([id, n]) => `<option value="${id}"${id === txFilter.cat ? ' selected' : ''}>${n}</option>`).join('')}</select>
+    </div>
+    <div class="toolbar"><input class="in" id="fQ" placeholder="חיפוש בית עסק או סכום" value="${esc(q)}" style="flex:2"><select class="in" id="fS" style="flex:1"><option value="">הכול</option><option value="bank"${txFilter.src === 'bank' ? ' selected' : ''}>בנק</option><option value="card"${txFilter.src === 'card' ? ' selected' : ''}>אשראי</option></select></div>
+    <div class="card"><h3>${list.length} תנועות <span class="r">סה"כ ${money(sum)}</span></h3>
+    ${list.length ? list.slice(0, 400).map(t => txRow(t, cdm)).join('') : '<div class="empty">אין תנועות להצגה.<br>לוחצים על "ייבוא" כדי לטעון דף בנק או פירוט אשראי.</div>'}
+    ${list.length > 400 ? '<div class="empty">מוצגות 400 הראשונות – צמצמו בחיפוש</div>' : ''}</div>`;
+  el.querySelector('#fM').onchange = e => { txFilter.key = e.target.value; renderTx(); };
+  el.querySelector('#fC').onchange = e => { txFilter.cat = e.target.value; renderTx(); };
+  el.querySelector('#fS').onchange = e => { txFilter.src = e.target.value; renderTx(); };
+  let qt; el.querySelector('#fQ').oninput = e => { clearTimeout(qt); qt = setTimeout(() => { txFilter.q = e.target.value; renderTx(); const f = $('#fQ'); f.focus(); f.setSelectionRange(f.value.length, f.value.length); }, 350); };
+  el.querySelectorAll('[data-tx]').forEach(r => r.onclick = () => editTx(r.dataset.tx));
+}
+function txRow(t, cdm){
+  const c = catOf(t), counted = isSpend(t, cdm) || t.amt > 0;
+  return `<div class="tx" data-tx="${t.id}"><div class="m"><div class="d">${esc(t.desc || '(ללא תיאור)')}</div>
+    <div class="s">${fmtD(t.d)} <button class="cchip" style="background:${c.color}">${c.name}</button><span class="src">${SRC_NAME[t.src] || ''}${t.card4 ? ' ' + t.card4 : ''}</span>${t.inst ? `<span class="pill">תשלום ${t.inst[0]}/${t.inst[1]}</span>` : ''}${!counted && t.cat === 'cardpay' ? '<span class="pill">מפורט בכרטיס</span>' : ''}</div></div>
+    <div class="a ${t.amt > 0 ? 'pos' : counted ? 'neg' : ''}" style="${counted ? '' : 'color:#9aa8b6'}">${money(t.amt, true)}</div></div>`;
+}
+function editTx(id){
+  const t = K.tx.find(x => x.id === id); if (!t) return;
+  const mk = mkey(t.desc);
+  const same = K.tx.filter(x => mkey(x.desc) === mk).length;
+  modal(`<div class="sb"><h3>${esc(t.desc)}</h3>
+    <div class="kv"><span>תאריך</span><span>${fmtD(t.d)}${t.chg && t.chg !== t.d ? ` (חיוב ${fmtD(t.chg)})` : ''}</span></div>
+    <div class="kv"><span>סכום</span><span class="${t.amt > 0 ? 'pos' : 'neg'}">${money(t.amt, true)}</span></div>
+    <div class="kv"><span>מקור</span><span style="direction:rtl">${SRC_NAME[t.src]}${t.card4 ? ' · כרטיס ' + t.card4 : ''}</span></div>
+    ${t.note ? `<div class="kv"><span>הערה</span><span style="direction:rtl;font-weight:500">${esc(t.note)}</span></div>` : ''}
+    <label class="f">קטגוריה</label>
+    <div class="catgrid">${CATS.map(([cid, n, col]) => `<button data-c="${cid}" class="${cid === t.cat ? 'on' : ''}"><span class="dot" style="background:${col}"></span>${n}</button>`).join('')}</div>
+    ${same > 1 ? `<label style="display:flex;gap:8px;align-items:center;margin-top:12px;font-size:14.5px"><input type="checkbox" id="etAll" checked> להחיל על כל ${same} התנועות של "${esc(mk)}" ולזכור לפעם הבאה</label>` : `<label style="display:flex;gap:8px;align-items:center;margin-top:12px;font-size:14.5px"><input type="checkbox" id="etAll" checked> לזכור לפעם הבאה</label>`}
+    </div><div class="sf"><div class="btns"><button class="btn r" id="etDel">מחיקה</button><button class="btn" data-close>סגירה</button></div></div>`, ov => {
+    ov.querySelectorAll('[data-c]').forEach(b => b.onclick = () => {
+      const c = b.dataset.c, all = ov.querySelector('#etAll').checked, now = Date.now();
+      if (all){ K.rules[mk] = {cat: c, mt: now}; K.tx.forEach(x => { if (mkey(x.desc) === mk){ x.cat = c; x.mt = now; } }); }
+      else { t.cat = c; t.mt = now; }
+      save(); closeModal(); renderAll(); toast('עודכן' + (all ? ' – המערכת תזכור' : ''));
+    });
+    ov.querySelector('#etDel').onclick = () => { if (!confirm('למחוק את התנועה הזאת?')) return; K.tx = K.tx.filter(x => x !== t); K.tomb[t.id] = Date.now(); save(); closeModal(); renderAll(); };
+  });
+}
+
+/* ---------- תובנות ---------- */
+function renderIns(){
+  const el = $('#v-ins');
+  const months = monthsWithData().slice(-6);
+  if (!months.length){ el.innerHTML = '<div class="card"><div class="empty">אחרי ייבוא של דף בנק ופירוט אשראי יופיעו כאן השוואות, מנויים, תשלומים והמלצות.</div></div>'; return; }
+  const stats = months.map(monthStats);
+  const fx = fixedTotals();
+  const full = stats.filter(s => s.key !== nowKey());
+  const base = full.length ? full : stats;
+  const avgInc = base.reduce((s, x) => s + x.inc, 0) / base.length, avgSp = base.reduce((s, x) => s + x.spend, 0) / base.length;
+  const avgNet = avgInc - avgSp;
+  // ממוצע לפי קטגוריה
+  const catAvg = {}; base.forEach(s => { for (const [c, v] of Object.entries(s.byCat)) catAvg[c] = (catAvg[c] || 0) + v / base.length; });
+  const catList = Object.entries(catAvg).sort((a, b) => b[1] - a[1]);
+  const rec = recurring(), inst = installments();
+  const recSum = rec.reduce((s, r) => s + r.avg, 0), instSum = inst.reduce((s, x) => s + x.per, 0);
+  const tips = [];
+  if (avgNet < 0) tips.push(['b', `בממוצע יוצא כל חודש ${money(-avgNet)} יותר ממה שנכנס.`, 'זה בדיוק המקום שבו נוצרים חובות. צריך לקצץ לפחות את הסכום הזה – התחילו מהקטגוריות הגדולות שאינן קבועות.']);
+  else if (avgInc) tips.push(['g', `בממוצע נשארים ${money(avgNet)} בחודש.`, `מומלץ להעביר כבר בתחילת החודש ${money(Math.max(avgNet * 0.6, avgInc * (+K.goal.savePct || 10) / 100))} לחיסכון – לפני שהכסף "נעלם".`]);
+  const food = catAvg.food || 0, sup = catAvg.super || 0;
+  if (food > 400 && food > sup * 0.35) tips.push(['w', `אוכל בחוץ ומשלוחים: ${money(food)} בחודש בממוצע.`, `הורדה של חצי חוסכת ${money(food / 2 * 12)} בשנה.`]);
+  if (rec.length) tips.push(['i', `${rec.length} חיובים חוזרים (מנויים וכד') – ${money(recSum)} בחודש, ${money(recSum * 12)} בשנה.`, 'עברו על הרשימה למטה ובטלו מה שלא משתמשים בו.']);
+  if (catAvg.fees > 20) tips.push(['w', `עמלות וריבית: ${money(catAvg.fees)} בחודש בממוצע (${money(catAvg.fees * 12)} בשנה).`, 'בקשו מהבנק מסלול עמלות, והקטינו מינוס – הריבית עליו יקרה.']);
+  if (instSum) tips.push(['i', `תשלומים פתוחים: ${money(instSum)} בחודש, עוד ${money(inst.reduce((s, x) => s + x.total, 0))} עד הסוף.`, 'עסקה חדשה בתשלומים "סוגרת" כסף של חודשים קדימה – כדאי לחכות שתשלום קיים יסתיים.']);
+  if (catAvg.cash > 800) tips.push(['i', `משיכות מזומן: ${money(catAvg.cash)} בחודש.`, 'הוצאות במזומן לא נראות בפירוט – כדאי לקבוע סכום שבועי קבוע.']);
+  const maxBar = Math.max(1, ...stats.map(s => Math.max(s.inc, s.spend)));
+  el.innerHTML = `
+    <div class="card"><h3>המלצות</h3>${tips.map(([t, a, s]) => `<div class="alert ${t}"><div class="ic">${ICON[t === 'g' ? 'ok' : t === 'i' ? 'info' : 'warn']}</div><div>${esc(a)}<small>${esc(s)}</small></div></div>`).join('') || '<div class="empty">צריך עוד נתונים</div>'}</div>
+    <div class="card"><h3>השוואת חודשים</h3>
+      ${stats.map(s => `<div style="margin:8px 0"><div style="display:flex;justify-content:space-between;font-size:14px"><b>${cycleRange(s.key).label}</b><span class="${s.net < 0 ? 'neg' : 'pos'}" style="direction:ltr;font-weight:700">${money(s.net, true)}</span></div>
+        <div style="display:flex;gap:4px;align-items:center;margin-top:4px"><span style="width:48px;font-size:12px;color:#6a7a8c">הכנסות</span><div class="tr" style="flex:1;height:9px;background:#eef2f6;border-radius:5px"><i style="display:block;height:100%;width:${s.inc / maxBar * 100}%;background:#1e8a5a;border-radius:5px"></i></div><span style="width:70px;font-size:12.5px;text-align:left;direction:ltr">${money(s.inc)}</span></div>
+        <div style="display:flex;gap:4px;align-items:center;margin-top:3px"><span style="width:48px;font-size:12px;color:#6a7a8c">הוצאות</span><div class="tr" style="flex:1;height:9px;background:#eef2f6;border-radius:5px"><i style="display:block;height:100%;width:${s.spend / maxBar * 100}%;background:#c0392b;border-radius:5px"></i></div><span style="width:70px;font-size:12.5px;text-align:left;direction:ltr">${money(s.spend)}</span></div></div>`).join('')}
+    </div>
+    <div class="card"><h3>ממוצע חודשי לפי קטגוריה</h3>
+      <table class="mt"><tr><th>קטגוריה</th><th>ממוצע</th><th>החודש</th></tr>
+      ${catList.map(([c, v]) => { const cur = (stats[stats.length - 1].byCat[c] || 0); return `<tr><td><span class="dot" style="background:${CATMAP[c].color}"></span> ${CATMAP[c].name}</td><td>${money(v)}</td><td class="${cur > v * 1.3 && cur - v > 150 ? 'neg' : ''}">${money(cur)}</td></tr>`; }).join('')}</table>
+    </div>
+    <div class="card"><h3>חיובים חוזרים ומנויים <span class="r">${money(recSum)} בחודש</span></h3>
+      ${rec.length ? rec.map(r => `<div class="row"><div class="tx2">${esc(r.name)}<small>${CATMAP[r.cat].name} · ${r.months} חודשים · אחרון ${fmtD(r.last)}</small></div><b style="direction:ltr">${money(r.avg)}</b></div>`).join('') : '<div class="empty">לא נמצאו חיובים חוזרים (צריך לפחות חודשיים של נתונים)</div>'}
+    </div>
+    <div class="card"><h3>עסקאות בתשלומים <span class="r">${money(instSum)} בחודש</span></h3>
+      ${inst.length ? inst.map(x => `<div class="row"><div class="tx2">${esc(x.t.desc)}<small>תשלום ${x.t.inst[0]} מתוך ${x.t.inst[1]} · נשארו ${x.left} · מסתיים ${HEB_M[+x.end.slice(5) - 1]} ${x.end.slice(0, 4)}</small></div><div style="text-align:left"><b style="direction:ltr;display:block">${money(x.per)}</b><small style="color:#6a7a8c;direction:ltr">${money(x.total)} נשאר</small></div></div>`).join('') : '<div class="empty">אין עסקאות בתשלומים פתוחות</div>'}
+    </div>
+    <div class="card"><h3>בתי העסק הגדולים <span class="r">ב־${base.length} חודשים</span></h3>
+      ${topMerchants(base).map(m => `<div class="row"><div class="tx2">${esc(m.n)}<small>${m.c} פעמים</small></div><b style="direction:ltr">${money(m.v)}</b></div>`).join('')}
+    </div>`;
+}
+function topMerchants(stats){
+  const by = {};
+  for (const s of stats) for (const [k, m] of Object.entries(s.byMerch)){ by[k] = by[k] || {n: m.n, v: 0, c: 0}; by[k].v += m.v; by[k].c += m.c; }
+  return Object.values(by).sort((a, b) => b.v - a.v).slice(0, 12);
+}
+
+/* ---------- הגדרות ---------- */
+function renderSet(){
+  const el = $('#v-set'), fx = fixedTotals();
+  const sal = salState(), salCode = sal && sal.sync && sal.sync.code;
+  el.innerHTML = `
+    <div class="card" id="fxBox"><h3>הכנסות והוצאות קבועות <span class="r">נטו ${money(fx.inc - fx.out, true)}</span></h3>
+      ${K.fixed.length ? ['in', 'out'].map(tp => K.fixed.filter(f => f.type === tp).map(f => `<div class="row" data-fx="${f.id}"><div class="tx2">${esc(f.name)}<small>${tp === 'in' ? 'הכנסה' : CATMAP[f.cat || 'other'].name}${f.day ? ` · בערך ב־${f.day} לחודש` : ''}${f.match ? ` · מזוהה לפי "${esc(f.match)}"` : ''}</small></div><b class="${tp === 'in' ? 'pos' : 'neg'}" style="direction:ltr">${money(tp === 'in' ? +f.amount : -f.amount)}</b></div>`).join('')).join('') : '<div class="empty" style="padding:10px">עוד לא הוגדרו. מוסיפים כאן את מה שנכנס ויוצא כל חודש בערך באותו סכום.</div>'}
+      <div class="btns"><button class="btn g" data-addfx="in">+ הכנסה</button><button class="btn r" data-addfx="out">+ הוצאה</button></div>
+    </div>
+    <div class="card"><h3>החשבון והיעדים</h3>
+      <label class="f">מסגרת האשראי בחשבון הבנק (₪)</label><input class="in" id="sFrame" inputmode="numeric" style="direction:ltr" value="${K.acct.frame || ''}" placeholder="למשל 10000">
+      <label class="f">יתרה נוכחית בבנק (₪, מינוס עם -)</label><input class="in" id="sBal" inputmode="decimal" style="direction:ltr" value="${K.acct.balance ?? ''}">
+      <label class="f">כמה אחוז מההכנסה לחסוך כל חודש</label><input class="in" id="sSave" inputmode="numeric" style="direction:ltr" value="${K.goal.savePct}">
+      <label class="f">החודש מתחיל ב־ (יום בחודש – למשל יום המשכורת)</label><input class="in" id="sCycle" inputmode="numeric" style="direction:ltr" value="${K.cfg.cycleDay}">
+    </div>
+    <div class="card"><h3>חשבון משותף</h3>
+      ${K.sync && K.sync.code ? `<div class="row"><div class="tx2">מחובר לחשבון המשותף<small style="direction:ltr;text-align:right">קוד: ${esc(K.sync.code.slice(0, -1))}</small><small>${K.sync.last ? 'סנכרון אחרון: ' + new Date(K.sync.last).toLocaleString('he-IL', {hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'numeric'}) : ''}</small></div><button class="link" id="syNow">סנכרון</button></div>
+        <div class="row"><div class="tx2">ניתוק הטלפון הזה<small>הנתונים נשארים בטלפון</small></div><button class="link r" id="syOff">ניתוק</button></div>`
+      : `<p style="font-size:14.5px;color:#4a5a6c;margin-top:0">אותו קוד של החשבון המשותף בסל חכם – וכל מה שמכניסים כאן מתעדכן גם אצל בן/בת הזוג. הנתונים של כיס חכם נשמרים בנפרד מהקניות.</p>
+        ${salCode ? `<button class="btn p" id="syAuto" style="width:100%">חיבור לחשבון של סל חכם (${esc(salCode)})</button>` : ''}
+        <div style="display:flex;gap:6px;margin-top:8px"><input class="in" id="syCode" placeholder="קוד החשבון מסל חכם" style="direction:ltr;letter-spacing:2px;text-align:center"><button class="btn" id="syJoin">חיבור</button></div>`}
+    </div>
+    <div class="card"><h3>קריאת PDF וצילומים</h3>
+      <label class="f">מפתח Gemini ${!K.settings.aiKey && aiKey() ? '<span class="pill">נלקח מסל חכם</span>' : ''}</label><input class="in" id="sKey" type="password" autocomplete="off" style="direction:ltr" placeholder="${aiKey() ? '••••••••' : 'מדביקים כאן את המפתח'}" value="${esc(K.settings.aiKey)}">
+      <small style="color:#6a7a8c;display:block;margin-top:6px;line-height:1.5">נחוץ רק לקבצי PDF. קבצי אקסל נקראים בלי מפתח ובלי אינטרנט.</small>
+    </div>
+    <div class="card"><h3>ייבואים שבוצעו</h3>
+      ${K.imports.length ? K.imports.slice().reverse().map(i => `<div class="row"><div class="tx2">${esc(i.files)}<small>${fmtD(i.date)} · ${i.n} תנועות</small></div><button class="link r" data-delimp="${i.id}">מחיקה</button></div>`).join('') : '<div class="empty" style="padding:8px">עוד לא יובאו קבצים</div>'}
+    </div>
+    <div class="card"><h3>נתונים</h3>
+      <div class="row"><div class="tx2">ייצוא לניתוח<small>קובץ עם כל התנועות – אפשר להעלות ל־Claude לניתוח מעמיק</small></div><button class="link" id="sExp">ייצוא</button></div>
+      <div class="row"><div class="tx2">מחיקת כל התנועות<small>ההגדרות והקבועים נשארים</small></div><button class="link r" id="sClr">מחיקה</button></div>
+    </div>
+    <div style="text-align:center;color:#8a99a8;font-size:13px;line-height:1.8;margin:18px 0">כיס חכם · גרסה ${VERSION}<br>פותח על ידי <b>חי אפליקציות</b><br><a href="https://wa.me/972546137202" style="color:#1e8a5a;font-weight:700;text-decoration:none">לפניות בוואטסאפ (הודעות בלבד)</a><br><small>המידע באפליקציה הוא כלי עזר לניהול תקציב ואינו ייעוץ פיננסי.</small></div>`;
+  const num = (id, fn) => { el.querySelector(id).onchange = e => { fn(parseNum(e.target.value)); save(); toast('נשמר'); }; };
+  num('#sFrame', v => { K.acct.frame = Math.abs(v || 0); K.acct.mt = Date.now(); });
+  num('#sBal', v => { K.acct.balance = v; K.acct.balDate = ymd(new Date()); K.acct.mt = Date.now(); });
+  num('#sSave', v => { K.goal.savePct = Math.max(0, Math.min(80, v || 0)); K.goal.mt = Date.now(); });
+  num('#sCycle', v => { K.cfg.cycleDay = Math.max(1, Math.min(28, v || 1)); K.cfg.mt = Date.now(); curKey = null; });
+  el.querySelector('#sKey').onchange = e => { K.settings.aiKey = e.target.value.trim(); save(true); toast('נשמר'); };
+  el.querySelectorAll('[data-addfx]').forEach(b => b.onclick = () => editFixed(null, b.dataset.addfx));
+  el.querySelectorAll('[data-fx]').forEach(r => r.onclick = () => editFixed(r.dataset.fx));
+  el.querySelectorAll('[data-delimp]').forEach(b => b.onclick = () => {
+    const id = b.dataset.delimp; const n = K.tx.filter(t => t.imp === id).length;
+    if (!confirm(`למחוק את הייבוא הזה (${n} תנועות)?`)) return;
+    const now = Date.now(); K.tx.filter(t => t.imp === id).forEach(t => K.tomb[t.id] = now);
+    K.tx = K.tx.filter(t => t.imp !== id); K.imports = K.imports.filter(i => i.id !== id); save(); renderAll(); toast('נמחק');
+  });
+  el.querySelector('#sExp').onclick = exportData;
+  el.querySelector('#sClr').onclick = () => { if (!confirm('למחוק את כל התנועות?' + (K.sync ? '\nהן יימחקו גם אצל מי שמחובר איתך.' : ''))) return; const now = Date.now(); K.tx.forEach(t => K.tomb[t.id] = now); K.tx = []; K.imports = []; save(); curKey = null; renderAll(); toast('נמחק'); };
+  const q = s => el.querySelector(s);
+  if (q('#syAuto')) q('#syAuto').onclick = () => joinSync(salCode);
+  if (q('#syJoin')) q('#syJoin').onclick = () => joinSync(q('#syCode').value);
+  if (q('#syNow')) q('#syNow').onclick = () => syncNow(true);
+  if (q('#syOff')) q('#syOff').onclick = () => { if (!confirm('לנתק את הטלפון הזה מהחשבון המשותף?')) return; K.sync = null; save(true); setSyncDot(''); renderSet(); };
+}
+function editFixed(id, type){
+  const f = id ? K.fixed.find(x => x.id === id) : {id: uid(), type, name: '', amount: '', day: '', cat: type === 'out' ? 'bills' : 'salary', match: ''};
+  const isNew = !id;
+  const outCats = CATS.filter(([c]) => !INCOME_CATS.includes(c) && c !== 'cardpay');
+  modal(`<div class="sb"><h3>${isNew ? (f.type === 'in' ? 'הכנסה קבועה' : 'הוצאה קבועה') : esc(f.name)}</h3>
+    <label class="f">שם</label><input class="in" id="fN" value="${esc(f.name)}" placeholder="${f.type === 'in' ? 'למשל: משכורת יוסי' : 'למשל: שכירות'}">
+    <label class="f">סכום חודשי (₪)</label><input class="in" id="fA" inputmode="decimal" style="direction:ltr" value="${f.amount}">
+    ${f.type === 'out' ? `<label class="f">קטגוריה</label><select class="in" id="fC">${outCats.map(([c, n]) => `<option value="${c}"${c === f.cat ? ' selected' : ''}>${n}</option>`).join('')}</select>` : ''}
+    <label class="f">יום בחודש (בערך)</label><input class="in" id="fD" inputmode="numeric" style="direction:ltr" value="${f.day || ''}" placeholder="למשל 10">
+    ${f.type === 'out' ? `<label class="f">איך זה מופיע בדף הבנק/אשראי (לא חובה)</label><input class="in" id="fM" value="${esc(f.match)}" placeholder="למשל: הגיחון / חברת החשמל"><small style="color:#6a7a8c;display:block;margin-top:5px">כך המערכת יודעת שההוצאה כבר ירדה החודש, ולא סופרת אותה פעמיים.</small>` : ''}
+    </div><div class="sf"><div class="btns">${isNew ? '' : '<button class="btn r" id="fDel">מחיקה</button>'}<button class="btn" data-close>ביטול</button><button class="btn p" id="fGo">שמירה</button></div></div>`, ov => {
+    ov.querySelector('#fGo').onclick = () => {
+      const name = ov.querySelector('#fN').value.trim(), amount = Math.abs(parseNum(ov.querySelector('#fA').value) || 0);
+      if (!name || !amount) return toast('צריך שם וסכום');
+      Object.assign(f, {name, amount, day: Math.max(0, Math.min(31, parseInt(ov.querySelector('#fD').value) || 0)), mt: Date.now()});
+      if (f.type === 'out'){ f.cat = ov.querySelector('#fC').value; f.match = normDesc(ov.querySelector('#fM').value); }
+      if (isNew) K.fixed.push(f);
+      save(); closeModal(); renderAll();
+    };
+    const d = ov.querySelector('#fDel'); if (d) d.onclick = () => { K.fixed = K.fixed.filter(x => x !== f); K.tomb['f:' + f.id] = Date.now(); save(); closeModal(); renderAll(); };
+  });
+}
+function exportData(){
+  const rows = [['תאריך', 'תיאור', 'סכום', 'קטגוריה', 'מקור', 'תשלום', 'הערה']].concat(K.tx.slice().sort((a, b) => a.d < b.d ? -1 : 1).map(t => [t.d, t.desc, t.amt, catOf(t).name, SRC_NAME[t.src], t.inst ? t.inst.join('/') : '', t.note]));
+  const csv = '﻿' + rows.map(r => r.map(c => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\n') +
+    `\n\n"קבועים"\n` + K.fixed.map(f => `"${f.type === 'in' ? 'הכנסה' : 'הוצאה'}","${f.name}",${f.amount}`).join('\n') + `\n"מסגרת",${K.acct.frame || 0}\n"יתרה",${K.acct.balance ?? ''}`;
+  const blob = new Blob([csv], {type: 'text/csv;charset=utf-8'});
+  const file = new File([blob], `כיס-חכם-${ymd(new Date())}.csv`, {type: 'text/csv'});
+  if (navigator.canShare && navigator.canShare({files: [file]})) navigator.share({files: [file], title: 'כיס חכם – נתונים'}).catch(() => {});
+  else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click(); }
+}
+
+/* ---------- סנכרון (אותו שרת של סל חכם, קובץ נפרד) ---------- */
+let syncBusy = false;
+function setSyncDot(st){ const d = $('#syncDot'); d.className = K.sync && K.sync.code ? 'on ' + (st || '') : ''; }
+async function syncApi(q){
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), 25000);
+  try { const r = await fetch(SYNC_URL, {method: 'POST', body: JSON.stringify(q), signal: ac.signal}); return await r.json(); } finally { clearTimeout(t); }
+}
+function payload(){ return JSON.stringify({v: 1, app: 'kis', tx: K.tx, rules: K.rules, fixed: K.fixed, acct: K.acct, goal: K.goal, cfg: K.cfg, imports: K.imports, tomb: K.tomb}); }
+function mergeIn(R){
+  if (!R || R.app !== 'kis') return;
+  const tomb = Object.assign({}, R.tomb || {}); for (const k in K.tomb) tomb[k] = Math.max(tomb[k] || 0, K.tomb[k]);
+  const m = new Map(K.tx.map(t => [t.id, t]));
+  for (const t of R.tx || []){ const o = m.get(t.id); if (!o || (t.mt || 0) > (o.mt || 0)) m.set(t.id, t); }
+  K.tx = [...m.values()].filter(t => !(tomb[t.id] && tomb[t.id] >= (t.mt || 0)));
+  const fm = new Map(K.fixed.map(f => [f.id, f]));
+  for (const f of R.fixed || []){ const o = fm.get(f.id); if (!o || (f.mt || 0) > (o.mt || 0)) fm.set(f.id, f); }
+  K.fixed = [...fm.values()].filter(f => !(tomb['f:' + f.id] && tomb['f:' + f.id] >= (f.mt || 0)));
+  for (const k in R.rules || {}){ if (!K.rules[k] || (R.rules[k].mt || 0) > (K.rules[k].mt || 0)) K.rules[k] = R.rules[k]; }
+  for (const k of ['acct', 'goal', 'cfg']) if (R[k] && (R[k].mt || 0) > (K[k].mt || 0)) K[k] = R[k];
+  const im = new Map(K.imports.map(i => [i.id, i])); for (const i of R.imports || []) if (!im.has(i.id)) im.set(i.id, i);
+  K.imports = [...im.values()].filter(i => K.tx.some(t => t.imp === i.id));
+  K.tomb = tomb;
+}
+async function syncNow(manual){
+  if (!K.sync || !K.sync.code || syncBusy) return;
+  if (!navigator.onLine){ if (manual) toast('אין אינטרנט'); return; }
+  syncBusy = true; setSyncDot('busy');
+  try {
+    const code = K.sync.code;
+    const g = await syncApi({a: 'get', code, have: K.sync.rev || 0});
+    if (!g.ok && g.err === 'nf'){
+      const c = await syncApi({a: 'create', code, data: payload()});
+      if (!c.ok) throw new Error(c.err); K.sync.rev = c.rev; K.sync.dirty = false;
+    } else {
+      if (!g.ok) throw new Error(g.err);
+      if (!g.same){ mergeIn(JSON.parse(g.data)); K.sync.rev = g.rev; renderAll(); }
+      for (let i = 0; K.sync.dirty && i < 4; i++){
+        const p = await syncApi({a: 'put', code, base: K.sync.rev || 0, data: payload()});
+        if (p.ok){ K.sync.rev = p.rev; K.sync.dirty = false; break; }
+        if (p.err === 'conflict'){ mergeIn(JSON.parse(p.data)); K.sync.rev = p.rev; renderAll(); continue; }
+        throw new Error(p.err);
+      }
+    }
+    K.sync.last = Date.now(); save(true); setSyncDot('ok');
+    if (manual){ toast('מסונכרן'); if (curView === 'set') renderSet(); }
+  } catch(e){ setSyncDot('err'); if (manual) toast('הסנכרון נכשל – ננסה שוב'); }
+  finally { syncBusy = false; }
+}
+async function joinSync(code){
+  code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (code.length < 8 || code.length > 15) return toast('קוד לא תקין');
+  K.sync = {code: code + 'K', rev: 0, dirty: true};
+  save(true); toast('מתחבר...');
+  await syncNow(true);
+  renderAll(); if (curView === 'set') renderSet();
+}
+setInterval(() => { if (!document.hidden && K.sync && K.sync.code && !$('#ov')) syncNow(); }, 45000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && K.sync && K.sync.code) setTimeout(syncNow, 800); });
+
+/* ---------- עדכון אוטומטי ---------- */
+const verNum = v => String(v).split('.').reduce((s, x) => s * 1000 + (+x || 0), 0);
+let pendingUpd = null, lastUpdCheck = 0;
+async function checkUpdate(){
+  if (location.protocol === 'file:') return;
+  lastUpdCheck = Date.now();
+  try {
+    const r = await fetch('index.html?v=' + Date.now(), {cache: 'no-store'}); const t = await r.text();
+    const m = t.match(/const VERSION = '([\d.]+)'/);
+    if (m && verNum(m[1]) > verNum(VERSION)){ pendingUpd = m[1]; if (!$('#ov') && !$('#busy').classList.contains('on')) applyUpdate(); else $('#updBar').style.display = 'block'; }
+  } catch(_) {}
+}
+function applyUpdate(){ save(true); toast('מתעדכן לגרסה ' + pendingUpd + '...'); setTimeout(() => location.reload(), 700); }
+$('#updBar').onclick = applyUpdate;
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastUpdCheck > 20 * 60e3) checkUpdate(); });
+setInterval(() => { if (pendingUpd && !$('#ov') && !document.hidden) applyUpdate(); }, 15000);
+
+/* ---------- התחלה ---------- */
+function renderAll(){ if (curView === 'home') renderHome(); else if (curView === 'tx') renderTx(); else if (curView === 'ins') renderIns(); else if (curView === 'set') renderSet(); }
+function whatsNew(){
+  if (K.seenVersion === VERSION) return;
+  const first = !K.seenVersion; K.seenVersion = VERSION; save(true);
+  if (first) return;
+  modal(`<div class="sb"><h3>מה חדש בגרסה ${VERSION}</h3><ul style="line-height:1.7;padding-right:20px">${WHATSNEW.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div><div class="sf"><div class="btns"><button class="btn p" data-close>מעולה</button></div></div>`);
+}
+load();
+(() => {
+  // חיבור אוטומטי לחשבון המשותף של סל חכם (כשהשניים באותו טלפון ודפדפן)
+  const sal = salState();
+  if (!K.sync && sal && sal.sync && sal.sync.code && !K.onb.autoJoinAsked){ K.onb.autoJoinAsked = true; save(true); setTimeout(() => {
+    modal(`<div class="sb"><h3>להתחבר לחשבון המשותף?</h3><p>מצאתי שסל חכם בטלפון הזה מחובר לחשבון משותף (${esc(sal.sync.code)}). אפשר לחבר גם את כיס חכם – ואז ההכנסות, ההוצאות והפירוטים יתעדכנו גם אצל בן/בת הזוג.</p></div>
+      <div class="sf"><div class="btns"><button class="btn" data-close>לא עכשיו</button><button class="btn p" id="ajGo">חיבור</button></div></div>`, ov => { ov.querySelector('#ajGo').onclick = () => { closeModal(); joinSync(sal.sync.code); }; });
+  }, 900); }
+})();
+renderHome();
+setSyncDot(K.sync && K.sync.code ? 'ok' : '');
+whatsNew();
+if (K.sync && K.sync.code) setTimeout(syncNow, 1200);
+setTimeout(checkUpdate, 2500);
+if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'}).catch(() => {});
+</script>
+</body>
+</html>
