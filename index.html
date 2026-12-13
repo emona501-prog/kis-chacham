@@ -161,7 +161,7 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '5.3';
+const VERSION = '5.4';
 const WHATSNEW = [
   'תובנות לחודש: לוחצים על תובנה ומגיעים ישר לפרטים – עסקאות בתשלומים, קטגוריה, כרטיס או מצב הבנק',
   'הלוואות ומשכנתא: המערכת משווה למה שיורד בפועל מהבנק – מזהה ערב/שותף שמשלם חלק, ותשלומי הלוואה שעוד לא הוגדרו',
@@ -1003,6 +1003,8 @@ function cardUsage(c){
   for (const x of installments()) if (mine(x.t)) inst += x.total;
   return {open: Math.max(0, open), inst, used: Math.max(0, open) + inst, next: ymd(new Date(last.getFullYear(), last.getMonth() + 1, day))};
 }
+// כרטיס דביט / דיירקט: יורד מהבנק תוך יום-יומיים, בלי מסגרת. מזוהה לבד מ"דביט"/"חיוב מיידי" בדף הבנק
+function isDebit(c){ if (c.debit != null) return c.debit; return K.tx.some(t => t.src === 'bank' && /דביט|מיידי|דיירקט|direct/i.test(t.desc) && cardIssuer(t.desc) === c.src); }
 function editCard(id){
   const c = id ? allCards().find(x => x.id === id) : {id: 'card:' + uid(), src: 'max', card4: '', name: '', limit: 0, day: 10, mt: 0};
   const isNew = !id;
@@ -1011,11 +1013,14 @@ function editCard(id){
     <label class="f">4 ספרות אחרונות</label><input class="in" id="ccD" inputmode="numeric" maxlength="4" style="direction:ltr">` : ''}
     ${!isNew && c.src === 'card' && c.card4 ? `<label class="f">חברה</label><select class="in" id="ccS2"><option value="">לא ידוע</option>${['max','cal','isra'].map(k => `<option value="${k}">${ISS_NAME[k]}</option>`).join('')}</select>` : ''}
     <label class="f">שם (לא חובה)</label><input class="in" id="ccN" value="${esc(c.name)}" placeholder="למשל: הכרטיס של אשתי">
-    <label class="f">מסגרת האשראי בכרטיס (₪)</label><input class="in" id="ccL" inputmode="numeric" style="direction:ltr" value="${c.limit || ''}" placeholder="למשל 15000">
-    <label class="f">יום החיוב בחודש</label><input class="in" id="ccY" inputmode="numeric" style="direction:ltr" value="${c.day || 10}">
+    <label class="row" style="cursor:pointer;align-items:center;margin-top:10px"><input type="checkbox" id="ccDb" ${isDebit(c) ? 'checked' : ''} style="width:20px;height:20px"><div class="tx2">כרטיס דביט / דיירקט<small>כל קנייה יורדת מהבנק תוך יום-יומיים – אין מסגרת ואין חיוב חודשי</small></div></label>
+    <div id="ccCr"><label class="f">מסגרת האשראי בכרטיס (₪)</label><input class="in" id="ccL" inputmode="numeric" style="direction:ltr" value="${c.limit || ''}" placeholder="למשל 15000">
+    <label class="f">יום החיוב בחודש</label><input class="in" id="ccY" inputmode="numeric" style="direction:ltr" value="${c.day || 10}"></div>
     <small style="color:#6a7a8c;display:block;margin-top:8px;line-height:1.5">את המסגרת רואים באפליקציה של מקס/כאל ("מסגרת" או "יתרה לניצול"). מהמסגרת נספרות עסקאות שעוד לא חויבו וגם כל התשלומים העתידיים של עסקאות בתשלומים.</small>
     </div><div class="sf"><div class="btns">${!isNew ? '<button class="btn r" id="ccDel">הסרה</button>' : ''}<button class="btn" data-close>ביטול</button><button class="btn p" id="ccGo">שמירה</button></div></div>`, ov => {
+    const db = ov.querySelector('#ccDb'), cr = ov.querySelector('#ccCr'); const tg = () => cr.style.display = db.checked ? 'none' : ''; db.onchange = tg; tg();
     ov.querySelector('#ccGo').onclick = () => {
+      c.debit = db.checked; if (c.debit) ov.querySelector('#ccL').value = '';
       if (isNew){ c.src = ov.querySelector('#ccS').value; c.card4 = ov.querySelector('#ccD').value.replace(/\D/g, '').slice(-4); c.id = cardId(c.src, c.card4); if (K.cards.some(x => x.id === c.id)) return toast('הכרטיס כבר קיים'); }
       c.name = ov.querySelector('#ccN').value.trim(); c.limit = Math.abs(parseNum(ov.querySelector('#ccL').value) || 0); c.day = Math.max(1, Math.min(28, parseInt(ov.querySelector('#ccY').value) || 10)); c.mt = Date.now(); c.auto = false;
       if (isNew) K.cards.push(c);
@@ -1034,7 +1039,7 @@ function applyCardInfo(ci){
   toast(`${cardName(c)}: מסגרת ${money(ci.limit)}${ci.used != null ? ` · נוצל ${money(ci.used)}` : ''}`);
 }
 function cardsHomeHtml(){
-  const cs = allCards().filter(c => c.limit);
+  const cs = allCards().filter(c => c.limit && !isDebit(c));
   if (!cs.length) return '';
   return `<div class="card"><h3>מסגרות כרטיסי האשראי</h3>${cs.map(c => { const u = cardUsage(c), pct = Math.min(100, Math.round(u.used / c.limit * 100));
     return `<div style="margin:8px 0" data-card="${c.id}"><div style="display:flex;justify-content:space-between;font-size:14.5px"><b>${esc(cardName(c))}</b><span style="direction:ltr">${money(c.limit - u.used)} פנוי</span></div>
@@ -1053,7 +1058,7 @@ function instDetail(){
 }
 function cardAlerts(){
   const out = [];
-  for (const c of allCards().filter(c => c.limit)){ const u = cardUsage(c), pct = u.used / c.limit;
+  for (const c of allCards().filter(c => c.limit && !isDebit(c))){ const u = cardUsage(c), pct = u.used / c.limit;
     if (pct > 0.85) out.push(['b', `${cardName(c)}: נוצלו ${Math.round(pct * 100)}% מהמסגרת – נשארו ${money(c.limit - u.used)}.`, 'קרוב לתקרה – עסקה גדולה עלולה להידחות.', 'card:' + c.id]);
     else if (pct > 0.65) out.push(['w', `${cardName(c)}: נוצלו ${Math.round(pct * 100)}% מהמסגרת.`, `בחיוב הקרוב (${fmtD(u.next)}) ירדו מהבנק כ־${money(u.open)}.`, 'card:' + c.id]); }
   return out;
@@ -2307,7 +2312,7 @@ function renderSet(){
     </div>
     ${maaserSettingsHtml()}
     <div class="card"><h3>כרטיסי אשראי ומסגרות</h3>
-      ${allCards().length ? allCards().map(c => { const u = c.limit ? cardUsage(c) : null; return `<div class="row" data-cc="${c.id}"><div class="tx2">${esc(cardName(c))}<small>${c.limit ? `מסגרת ${money(c.limit)} · פנוי ${money(c.limit - u.used)}` : 'לא הוגדרה מסגרת – לחצו להוספה'} · חיוב ב־${c.day} לחודש</small></div><b style="direction:ltr;color:#2f6fa3">${c.limit ? money(c.limit) : '+'}</b></div>`; }).join('') : '<p style="font-size:14px;color:#4a5a6c;margin:0 0 6px">כרטיסים יופיעו כאן לבד אחרי ייבוא פירוט ממקס/כאל. אפשר גם להוסיף ידנית.</p>'}
+      ${allCards().length ? allCards().map(c => { const u = c.limit ? cardUsage(c) : null; return `<div class="row" data-cc="${c.id}"><div class="tx2">${esc(cardName(c))}<small>${isDebit(c) ? 'דביט (דיירקט) – יורד מהבנק תוך יום-יומיים, בלי מסגרת' : `${c.limit ? `מסגרת ${money(c.limit)} · פנוי ${money(c.limit - u.used)}` : 'לא הוגדרה מסגרת – לחצו להוספה'} · חיוב ב־${c.day} לחודש`}</small></div><b style="direction:ltr;color:#2f6fa3">${isDebit(c) ? '' : c.limit ? money(c.limit) : '+'}</b></div>`; }).join('') : '<p style="font-size:14px;color:#4a5a6c;margin:0 0 6px">כרטיסים יופיעו כאן לבד אחרי ייבוא פירוט ממקס/כאל. אפשר גם להוסיף ידנית.</p>'}
       <button class="btn" id="ccAdd" style="width:100%;margin-top:8px">+ הוספת כרטיס</button>
     </div>
     <div class="card"><h3>החשבון והיעדים</h3>
