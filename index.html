@@ -159,8 +159,10 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '2.8';
+const VERSION = '2.9';
 const WHATSNEW = [
+  'כיס הצדקה: כל צדקה (מזומן, ביט, אשראי) נספרת, עם סיכום לפי חודש עברי',
+  'מעשרות: בוחרים מה נחשב למעשרות – קטגוריות, בתי עסק או תנועה בודדת – ורואים כמה ניתן מתוך כמה',
   'זיהוי אוטומטי של חיובים והכנסות שחוזרים כל חודש – הוספה לקבועים בלחיצה',
   'קריאת חשבונות (גז, חשמל, מים, ארנונה) ומסך הוראות הקבע של הבנק',
   'כמה חשבונות בנק: יתרה ומסגרת לכל חשבון, סה"כ בכל החשבונות, וזיהוי העברות בין החשבונות שלכם',
@@ -245,7 +247,7 @@ const HINT = [[/מזון|צריכה|סופר|מרכולים/, 'super'], [/מסע
 let K;
 function defaults(){
   return {v: 1, tx: [], rules: {}, fixed: [], acct: {frame: 0, balance: null, balDate: null, mt: 0}, goal: {savePct: 10, mt: 0},
-    cfg: {cycleDay: 1, mt: 0}, loans: [], cards: [], accts: [], prof: {done: false, adults: 2, kids: 0, cards: {}, goal: '', goalAmt: 0, maaser: false, mt: 0}, imports: [], tomb: {}, sync: null, settings: {aiKey: '', aiModel: 'gemini-3.5-flash', myName: ''}, seenVersion: '', onb: {}};
+    cfg: {cycleDay: 1, mt: 0}, loans: [], cards: [], accts: [], maaserRules: {}, prof: {done: false, adults: 2, kids: 0, cards: {}, goal: '', goalAmt: 0, maaser: false, mt: 0}, imports: [], tomb: {}, sync: null, settings: {aiKey: '', aiModel: 'gemini-3.5-flash', myName: ''}, seenVersion: '', onb: {}};
 }
 function load(){
   let s = null; try { s = JSON.parse(localStorage.getItem(LS)); } catch(_) {}
@@ -1075,6 +1077,94 @@ function suggestFixedModal(list, title, after){
   });
 }
 
+/* ---------- מעשרות וכיס הצדקה ---------- */
+function isMaaser(t){
+  if (t.amt >= 0) return false;
+  if (t.maaser === true || t.maaser === false) return t.maaser;
+  const r = (K.maaserRules || {})[mkey(t.desc)]; if (r && r.on != null) return r.on;
+  return t.cat === 'charity' || (K.prof.maaserCats || []).includes(t.cat);
+}
+function gemYear(n){ n = n % 1000; const L = [[400,'ת'],[300,'ש'],[200,'ר'],[100,'ק'],[90,'צ'],[80,'פ'],[70,'ע'],[60,'ס'],[50,'נ'],[40,'מ'],[30,'ל'],[20,'כ'],[10,'י'],[9,'ט'],[8,'ח'],[7,'ז'],[6,'ו'],[5,'ה'],[4,'ד'],[3,'ג'],[2,'ב'],[1,'א']]; let s = ''; for (const [v, c] of L) while (n >= v){ if (n === 15){ s += 'טו'; n = 0; break; } if (n === 16){ s += 'טז'; n = 0; break; } s += c; n -= v; } return s.length > 1 ? s.slice(0, -1) + '״' + s.slice(-1) : s + '׳'; }
+function hebMonth(d){ try { const parts = new Intl.DateTimeFormat('he-u-ca-hebrew', {month: 'long', year: 'numeric'}).formatToParts(new Date(d + 'T12:00:00')); const m = (parts.find(p => p.type === 'month') || {}).value || '', y = +((parts.find(p => p.type === 'year') || {}).value || 0); return m + ' ' + (y ? gemYear(y) : ''); } catch(_) { return d.slice(0, 7); } }
+function payHow(t){ if (t.src === 'other') return 'מזומן'; if (t.src === 'bank') return /ביט|bit|פייבוקס|paybox/i.test(t.desc + ' ' + (t.note || '')) ? 'ביט/פייבוקס' : 'בנק'; return 'אשראי'; }
+function tzedakaByHebMonth(){
+  const by = {};
+  for (const t of K.tx) if (t.amt < 0 && t.cat === 'charity'){ const m = hebMonth(t.d); (by[m] = by[m] || {m, first: t.d, sum: 0, how: {}, n: 0}); const b = by[m]; b.sum -= t.amt; b.n++; b.how[payHow(t)] = (b.how[payHow(t)] || 0) - t.amt; if (t.d < b.first) b.first = t.d; }
+  return Object.values(by).sort((a, b) => a.first < b.first ? 1 : -1);
+}
+function maaserFor(fromD, toD){
+  let inc = 0, given = 0;
+  for (const t of K.tx){ if (t.d < fromD || t.d > toD || t.cat === 'internal') continue;
+    if (t.amt > 0 && (t.src === 'bank' || t.manual) && ['salary','allow','incother','partner'].includes(t.cat)) inc += t.amt;
+    if (isMaaser(t)) given -= t.amt; }
+  const pct = (K.prof.maaserPct || 10) / 100;
+  return {inc, due: inc * pct, given};
+}
+function hebMonthRange(){
+  // תחילת החודש העברי הנוכחי – הולכים אחורה עד שהחודש העברי משתנה
+  const today = new Date(); today.setHours(12, 0, 0, 0); const cur = hebMonth(ymd(today)); const d = new Date(today);
+  while (hebMonth(ymd(new Date(d.getTime() - 864e5))) === cur) d.setDate(d.getDate() - 1);
+  return {from: ymd(d), to: ymd(today), label: cur};
+}
+function tzedakaHomeHtml(){
+  const has = K.tx.some(t => t.cat === 'charity') || K.prof.maaser;
+  if (!has) return '';
+  const r = hebMonthRange(), cur = tzedakaByHebMonth().find(x => x.m === r.label) || {sum: 0, how: {}};
+  const cr = cycleRange(nowKey()), ms = K.prof.maaser ? maaserFor(ymd(cr.s), ymd(cr.e)) : null;
+  return `<div class="card"><h3>כיס הצדקה <span class="r">${esc(r.label)}</span></h3>
+    <div style="display:flex;align-items:baseline;gap:8px"><b style="font-size:26px;color:#a8740a;direction:ltr">${money(cur.sum)}</b><small style="color:#6a7a8c">ניתנו החודש</small></div>
+    ${Object.keys(cur.how).length ? `<div style="margin-top:4px">${Object.entries(cur.how).map(([h, v]) => `<span class="pill" style="margin:2px">${h}: ${money(v)}</span>`).join('')}</div>` : ''}
+    ${ms && ms.inc ? `<div style="margin-top:10px;font-size:14.5px">${K.prof.maaserPct === 20 ? 'חומש' : 'מעשר'} ${esc(cr.label)}: <b>${money(ms.given)}</b> מתוך ${money(ms.due)} ${ms.given >= ms.due ? '<span style="color:#1e8a5a;font-weight:700">· הושלם</span>' : `<span style="color:#6a7a8c">· חסר ${money(ms.due - ms.given)}</span>`}</div>
+      <div style="height:8px;background:#f5ecd7;border-radius:5px;margin-top:5px;overflow:hidden"><i style="display:block;height:100%;width:${Math.min(100, ms.due ? ms.given / ms.due * 100 : 0)}%;background:#d4a017"></i></div>` : ''}
+    <div class="btns" style="margin-top:10px"><button class="btn" id="tzAdd" style="background:#fbf3df;color:#8a5a00">+ נתתי צדקה</button><button class="btn" id="tzHist">סיכום חודשים</button></div>
+  </div>`;
+}
+function tzedakaAdd(){
+  let how = 'cash';
+  modal(`<div class="sb"><h3>נתתי צדקה</h3>
+    <label class="f">סכום (₪)</label><input class="in" id="tzA" inputmode="decimal" style="direction:ltr">
+    <label class="f">איך?</label><div class="seg" id="tzH"><button data-h="cash" class="on">מזומן</button><button data-h="bit">ביט / פייבוקס</button><button data-h="card">אשראי</button></div>
+    <label class="f">למי (לא חובה)</label><input class="in" id="tzW" placeholder="למשל: קופת העיר, עני בבית הכנסת">
+    <label class="f">תאריך</label><input class="in" id="tzD" type="date" value="${ymd(new Date())}" style="direction:ltr">
+    <small style="color:#6a7a8c;display:block;margin-top:8px;line-height:1.5">ביט ואשראי – כשתייבאו את דף הבנק או את פירוט האשראי, התנועה תוחלף בשורה האמיתית בלי כפילות.</small>
+    </div><div class="sf"><div class="btns"><button class="btn" data-close>ביטול</button><button class="btn p" id="tzGo" style="flex:2;background:#a8740a">הוספה לכיס הצדקה</button></div></div>`, ov => {
+    ov.querySelector('#tzH').onclick = e => { const b = e.target.closest('button'); if (!b) return; how = b.dataset.h; ov.querySelectorAll('#tzH button').forEach(x => x.classList.toggle('on', x === b)); };
+    ov.querySelector('#tzGo').onclick = () => {
+      const a = Math.abs(parseNum(ov.querySelector('#tzA').value) || 0); if (!a) return toast('צריך סכום');
+      const to = ov.querySelector('#tzW').value.trim(), d = ov.querySelector('#tzD').value || ymd(new Date());
+      const bank = how === 'bit';
+      K.tx.push({id: 'm' + uid(), d, desc: (to ? 'צדקה – ' + to : 'צדקה') + (how === 'bit' ? ' (ביט)' : ''), amt: -a, src: how === 'cash' ? 'other' : how === 'bit' ? 'bank' : 'card', manual: true, inBank: bank, inCard: how === 'card', cat: 'charity', note: 'כיס הצדקה', imp: '', mt: Date.now()});
+      if (bank && K.acct.balance != null){ K.acct.balance = Math.round((K.acct.balance - a) * 100) / 100; K.acct.mt = Date.now(); }
+      save(); closeModal(); renderAll(); toast(`נוסף ${money(a)} לכיס הצדקה – תזכו למצוות!`);
+    };
+  });
+}
+function tzedakaHistory(){
+  const list = tzedakaByHebMonth();
+  modal(`<div class="sb"><h3>צדקה לפי חודשים עבריים</h3>
+    ${list.length ? list.map(x => `<div class="row"><div class="tx2"><b>${esc(x.m)}</b><small>${Object.entries(x.how).map(([h, v]) => h + ' ' + money(v)).join(' · ')} · ${x.n} פעמים</small></div><b style="direction:ltr;color:#a8740a">${money(x.sum)}</b></div>`).join('') : '<div class="empty">עוד אין צדקה רשומה</div>'}
+    </div><div class="sf"><div class="btns"><button class="btn" data-close>סגירה</button></div></div>`);
+}
+function maaserSettingsHtml(){
+  const cats = K.prof.maaserCats || [];
+  const rules = Object.entries(K.maaserRules || {}).filter(([, r]) => r.on);
+  const cand = ['kids','subs','charity','gifts','home','other'];
+  return `<div class="card"><h3>מעשרות וצדקה</h3>
+    <label style="display:flex;gap:8px;align-items:center;font-size:15px"><input type="checkbox" id="msOn" ${K.prof.maaser ? 'checked' : ''}> לחשב מעשר כספים</label>
+    <div class="seg" id="msPct" style="margin-top:8px;${K.prof.maaser ? '' : 'opacity:.5'}"><button data-p="10" class="${(K.prof.maaserPct || 10) === 10 ? 'on' : ''}">מעשר 10%</button><button data-p="20" class="${K.prof.maaserPct === 20 ? 'on' : ''}">חומש 20%</button></div>
+    <label class="f">קטגוריות שנחשבות למעשרות (צדקה ותרומות – תמיד)</label>
+    <div class="catgrid">${cand.filter(c => c !== 'charity').map(c => `<button data-mc="${c}" class="${cats.includes(c) ? 'on' : ''}"><span class="dot" style="background:${CATMAP[c].color}"></span>${CATMAP[c].name}</button>`).join('')}</div>
+    <label class="f">בתי עסק / הוצאות מסוימות שנחשבים למעשרות</label>
+    ${rules.length ? rules.map(([k]) => `<div class="row"><div class="tx2">${esc(k)}</div><button class="link r" data-mr="${esc(k)}">הסרה</button></div>`).join('') : '<small style="color:#6a7a8c;display:block;line-height:1.5">לחצו על תנועה במסך "תנועות" ← "להחשיב למעשרות" – למשל תלמוד תורה, או מנוי ששייך לפעילות לשם שמים. אפשר להחיל על כל התנועות של אותו בית עסק.</small>'}
+  </div>`;
+}
+function bindMaaserSettings(el){
+  el.querySelector('#msOn').onchange = e => { K.prof.maaser = e.target.checked; K.prof.mt = Date.now(); save(); renderSet(); };
+  el.querySelectorAll('#msPct [data-p]').forEach(b => b.onclick = () => { K.prof.maaserPct = +b.dataset.p; K.prof.mt = Date.now(); save(); renderSet(); });
+  el.querySelectorAll('[data-mc]').forEach(b => b.onclick = () => { const c = b.dataset.mc, a = K.prof.maaserCats = K.prof.maaserCats || []; const i = a.indexOf(c); if (i >= 0) a.splice(i, 1); else a.push(c); K.prof.mt = Date.now(); save(); renderSet(); });
+  el.querySelectorAll('[data-mr]').forEach(b => b.onclick = () => { K.maaserRules[b.dataset.mr] = {on: false, mt: Date.now()}; save(); renderSet(); });
+}
+
 /* ---------- חישובים ---------- */
 function liveTx(){ return K.tx; }
 function cardDetailMonths(){
@@ -1264,6 +1354,7 @@ function renderHome(){
     ${!allAccts().some(a => a.balance != null) ? `<button class="btn" id="quHome" style="width:100%;margin-bottom:12px">עדכון יתרה מהיר מצילום מסך</button>` : ''}
     ${acctsHomeHtml()}
     ${(() => { const n = fixedSuggestions().length; return n ? `<div class="card" id="sgCard" style="cursor:pointer;border:1.5px solid #cfe3f6"><h3>זיהינו ${n} חיובים/הכנסות שחוזרים כל חודש <span class="r" style="color:#2f6fa3;font-weight:700">לבדיקה</span></h3><small style="color:#6a7a8c">סלולר, אינטרנט, ביטוחים, משכורות… – להוסיף אותם כקבועים בלחיצה</small></div>` : ''; })()}
+    ${tzedakaHomeHtml()}
     ${cardsHomeHtml()}
     <div class="card"><h3>תובנות לחודש</h3>${al.map(([t, a, s]) => `<div class="alert ${t}"><div class="ic">${ICON[t === 'g' ? 'ok' : t === 'i' ? 'info' : 'warn']}</div><div>${esc(a)}${s ? `<small>${esc(s)}</small>` : ''}</div></div>`).join('')}</div>
     <div class="card"><h3>לאן הולך הכסף <span class="r">${st.txs.length} תנועות</span></h3>
@@ -1273,6 +1364,8 @@ function renderHome(){
   bindHome(el);
 }
 function bindHome(el){
+  const ta = el.querySelector('#tzAdd'); if (ta) ta.onclick = tzedakaAdd;
+  const th = el.querySelector('#tzHist'); if (th) th.onclick = tzedakaHistory;
   const sgc = el.querySelector('#sgCard'); if (sgc) sgc.onclick = () => suggestFixedModal();
   const hc = el.querySelector('#heroCalc'); if (hc) hc.onclick = () => { const b = budgetFor(curKey), fx = fixedTotals();
     modal(`<div class="sb"><h3>איך מחושב ${b.left >= 0 ? '"נשאר"' : '"חריגה"'}</h3>
@@ -1338,7 +1431,7 @@ function wzDraw(){
       <div class="catgrid" id="wzGoal">${[['minus', 'לצאת מהמינוס'], ['debt', 'לסגור חובות והלוואות'], ['emerg', 'קרן חירום לבית'], ['target', 'לחסוך למטרה (חתונה, דירה, רכב)'], ['control', 'רק לדעת לאן הולך הכסף']].map(([k, n]) => `<button data-g="${k}" class="${d.goal === k ? 'on' : ''}">${n}</button>`).join('')}</div>
       <label class="f">סכום היעד (לא חובה)</label><input class="in" data-k="goalAmt" inputmode="numeric" style="direction:ltr" value="${d.goalAmt}" placeholder="₪">
       <label class="f">כמה אחוז מההכנסה לנסות לחסוך כל חודש?</label><input class="in" data-k="save" inputmode="numeric" style="direction:ltr" value="${d.save}">
-      <label style="display:flex;gap:8px;align-items:center;margin-top:14px;font-size:15px"><input type="checkbox" id="wzMaaser" ${d.maaser ? 'checked' : ''}> לחשב גם מעשר כספים (10% מההכנסה) ולעקוב מול התרומות</label>`,
+      <label style="display:flex;gap:8px;align-items:center;margin-top:14px;font-size:15px"><input type="checkbox" id="wzMaaser" ${d.maaser ? 'checked' : ''}> לחשב גם מעשר כספים (10% מההכנסה) ולעקוב מול התרומות</label><small style="color:#6a7a8c;display:block;margin-top:6px;line-height:1.5">בהגדרות ← "מעשרות וצדקה" בוחרים מה עוד נחשב למעשרות (למשל תלמוד תורה), ובכל תנועה אפשר לסמן "להחשיב למעשרות".</small>`,
     () => { const fxSum = Object.values(d.fx).reduce((a, b) => a + (parseNum(b) || 0), 0), incSum = d.inc.reduce((a, r) => a + (parseNum(r.amount) || 0), 0);
       const free = incSum - fxSum - incSum * (parseNum(d.save) || 0) / 100;
       return `<h3>סיכום</h3>
@@ -1468,6 +1561,7 @@ function qParseOne(t){
   desc = desc.replace(/^[\s\-־–,.:]+|[\s\-־–,.:]+$/g, '').replace(/^(אצל|בחנות|מחנות)\s+/, '').trim();
   { const m = desc.match(/^(ב|מ|ל)([א-ת]{2}.*)$/); if (m){ const c1 = categorize(desc, -1, '', 'card'), c2 = categorize(m[2], -1, '', 'card'); if (c2 !== 'other' || /^(ב|מ|ל)(חנות|מכולת|סופר|קיוסק|שוק|דוכן)/.test(desc) || /^מ[א-ת]/.test(desc) && /קיבלתי|העביר|החזיר/.test(raw)) desc = m[2]; } }
   if (!desc) desc = /הפקד/.test(raw) ? 'הפקדה' : /משכתי/.test(raw) ? 'משיכת מזומן' : inc ? 'הכנסה' : 'הוצאה';
+  if (/ביט|bit|פייבוקס|paybox/i.test(raw) && !/ביט|פייבוקס/.test(desc)) desc += /פייבוקס|paybox/i.test(raw) ? ' (פייבוקס)' : ' (ביט)';
   const amount = inc ? amt : -amt, pay = inc && !/מזומן/.test(raw) ? 'bank' : qPay(raw);
   return {desc, amt: amount, d: qDate(raw), pay, cat: categorize(desc, amount, '', pay === 'bank' ? 'bank' : 'card'), raw};
 }
@@ -1603,6 +1697,10 @@ function editTx(id){
     ${t.note ? `<div class="kv"><span>הערה</span><span style="direction:rtl;font-weight:500">${esc(t.note)}</span></div>` : ''}
     <label class="f">קטגוריה</label>
     <div class="catgrid">${CATS.map(([cid, n, col]) => `<button data-c="${cid}" class="${cid === t.cat ? 'on' : ''}"><span class="dot" style="background:${col}"></span>${n}</button>`).join('')}</div>
+    ${t.amt < 0 ? `<div class="card" style="box-shadow:none;border:1.5px solid #f0dfb5;background:#fffaf0;margin-top:12px;padding:10px">
+      <label style="display:flex;gap:8px;align-items:center;font-size:15px"><input type="checkbox" id="etMs" ${isMaaser(t) ? 'checked' : ''}> להחשיב למעשרות</label>
+      ${same > 1 ? `<label style="display:flex;gap:8px;align-items:center;margin-top:6px;font-size:14px;color:#6a7a8c"><input type="checkbox" id="etMsAll" checked> לכל התנועות של "${esc(mk)}" (גם בעתיד)</label>` : ''}
+    </div>` : ''}
     ${same > 1 ? `<label style="display:flex;gap:8px;align-items:center;margin-top:12px;font-size:14.5px"><input type="checkbox" id="etAll" checked> להחיל על כל ${same} התנועות של "${esc(mk)}" ולזכור לפעם הבאה</label>` : `<label style="display:flex;gap:8px;align-items:center;margin-top:12px;font-size:14.5px"><input type="checkbox" id="etAll" checked> לזכור לפעם הבאה</label>`}
     </div><div class="sf"><div class="btns"><button class="btn r" id="etDel">מחיקה</button><button class="btn" data-close>סגירה</button></div></div>`, ov => {
     ov.querySelectorAll('[data-c]').forEach(b => b.onclick = () => {
@@ -1611,6 +1709,12 @@ function editTx(id){
       else { t.cat = c; t.mt = now; }
       save(); closeModal(); renderAll(); toast('עודכן' + (all ? ' – המערכת תזכור' : ''));
     });
+    const ms = ov.querySelector('#etMs'); if (ms) ms.onchange = () => {
+      const all = ov.querySelector('#etMsAll') ? ov.querySelector('#etMsAll').checked : true, now = Date.now();
+      if (all){ K.maaserRules = K.maaserRules || {}; K.maaserRules[mk] = {on: ms.checked, mt: now}; K.tx.forEach(x => { if (mkey(x.desc) === mk){ delete x.maaser; x.mt = now; } }); }
+      else { t.maaser = ms.checked; t.mt = now; }
+      save(); renderAll(); toast(ms.checked ? 'נחשב למעשרות' : 'לא נחשב למעשרות');
+    };
     ov.querySelector('#etDel').onclick = () => { if (!confirm('למחוק את התנועה הזאת?')) return; if (t.manual && t.inBank && K.acct.balance != null && (!K.acct.balDate || t.d >= K.acct.balDate)){ K.acct.balance = Math.round((K.acct.balance - t.amt) * 100) / 100; K.acct.mt = Date.now(); } K.tx = K.tx.filter(x => x !== t); K.tomb[t.id] = Date.now(); save(); closeModal(); renderAll(); };
   });
 }
@@ -1645,7 +1749,7 @@ function renderIns(){
   else if (avgInc) tips.push(['g', `בממוצע נשארים ${money(avgNet)} בחודש.`, `מומלץ להעביר כבר ביום המשכורת ${money(Math.max(avgNet * 0.6, avgInc * (+K.goal.savePct || 10) / 100))} לחיסכון – לפני שהכסף "נעלם".`]);
   if (P.goal === 'minus' && K.acct.balance < 0){ const m = avgNet > 0 ? Math.ceil(-K.acct.balance / (avgNet * 0.8)) : null; tips.push(['i', `יעד: לצאת מהמינוס (${money(-K.acct.balance)}).`, m ? `אם מעבירים כל חודש ${money(avgNet * 0.8)} לכיסוי – יוצאים מהמינוס בעוד כ־${m} חודשים.` : 'כרגע ההוצאות גבוהות מההכנסות, ולכן המינוס רק יגדל. צריך לקצץ קודם.']); }
   if ((P.goal === 'emerg' || P.goal === 'target') && P.goalAmt && avgNet > 0) tips.push(['i', `יעד חיסכון: ${money(P.goalAmt)}.`, `בקצב של ${money(avgNet * 0.6)} בחודש – מגיעים ליעד בעוד כ־${Math.ceil(P.goalAmt / (avgNet * 0.6))} חודשים.`]);
-  if (P.maaser && avgInc){ const ch = catAvg.charity || 0, due = avgInc * 0.1; tips.push([ch >= due * 0.95 ? 'g' : 'i', `מעשר כספים: כ־${money(due)} בחודש (10% מההכנסה).`, ch >= due * 0.95 ? `התרומות בפירוט (${money(ch)} בחודש) כבר מכסות את זה.` : `בפירוט מופיעות תרומות של ${money(ch)} בחודש בממוצע – חסרים כ־${money(due - ch)} (ייתכן שחלק ניתן במזומן).`]); }
+  if (P.maaser && avgInc){ const msum = K.tx.filter(t => months.includes(cycleOf(t.d)) && isMaaser(t)).reduce((a, t) => a - t.amt, 0); const ch = msum / Math.max(1, months.length), due = avgInc * (P.maaserPct || 10) / 100; tips.push([ch >= due * 0.95 ? 'g' : 'i', `${P.maaserPct === 20 ? 'חומש' : 'מעשר כספים'}: כ־${money(due)} בחודש.`, ch >= due * 0.95 ? `מה שסומן למעשרות (${money(ch)} בחודש) כבר מכסה את זה.` : `סומנו למעשרות ${money(ch)} בחודש בממוצע – חסרים כ־${money(due - ch)} (ייתכן שחלק ניתן במזומן).`]); }
   const food = catAvg.food || 0, sup = catAvg.super || 0, ppl = (+P.adults || 0) + (+P.kids || 0);
   if (sup && ppl) tips.push(['i', `סופר ומכולת: ${money(sup)} בחודש – כ־${money(sup / ppl)} לנפש.`, 'השוואת מחירים וקנייה מרוכזת פעם בשבוע (עם סל חכם) חוסכות בדרך כלל 10%–15%.']);
   if (food > 300 && food > sup * 0.3) tips.push(['w', `אוכל בחוץ ומשלוחים: ${money(food)} בחודש בממוצע.`, `הורדה של חצי חוסכת ${money(food / 2 * 12)} בשנה.`]);
@@ -1686,6 +1790,7 @@ function renderIns(){
       <table class="mt"><tr><th>קטגוריה</th><th>סה"כ</th><th>לחודש</th><th>%</th></tr>
       ${catList.map(([c, v]) => `<tr data-cat="${c}" style="cursor:pointer"><td><span class="dot" style="background:${CATMAP[c].color}"></span> ${CATMAP[c].name}</td><td>${money(v)}</td><td>${money(catAvg[c] || v / months.length)}</td><td>${Math.round(v / Math.max(1, totSp) * 100)}%</td></tr>`).join('')}</table>
     </div>
+    ${(() => { const tz = tzedakaByHebMonth().slice(0, 6); return tz.length ? `<div class="card"><h3>צדקה לפי חודשים עבריים</h3>${tz.map(x => `<div class="row"><div class="tx2">${esc(x.m)}<small>${Object.entries(x.how).map(([h, v]) => h + ' ' + money(v)).join(' · ')}</small></div><b style="direction:ltr;color:#a8740a">${money(x.sum)}</b></div>`).join('')}</div>` : ''; })()}
     <div class="card"><h3>לפי חודש</h3>
       ${stats.map(s => `<div style="margin:8px 0"><div style="display:flex;justify-content:space-between;font-size:14px"><b>${cycleRange(s.key).label}${s.hasBank ? '' : ' <span class="pill">בלי דף בנק – קבועות לפי השאלון</span>'}</b><span class="${s.net < 0 ? 'neg' : 'pos'}" style="direction:ltr;font-weight:700">${money(s.net, true)}</span></div>
         <div style="display:flex;gap:4px;align-items:center;margin-top:4px"><span style="width:48px;font-size:12px;color:#6a7a8c">הכנסות</span><div style="flex:1;height:9px;background:#eef2f6;border-radius:5px"><i style="display:block;height:100%;width:${s.inc / maxBar * 100}%;background:#1e8a5a;border-radius:5px"></i></div><span style="width:72px;font-size:12.5px;text-align:left;direction:ltr">${money(s.inc)}</span></div>
@@ -1727,6 +1832,7 @@ function renderSet(){
       ${(K.loans || []).length ? K.loans.map(l => `<div class="row" data-ln="${l.id}"><div class="tx2">${esc(l.name)}<small>${LOAN_KIND[l.kind]}${l.lender ? ' · ' + esc(l.lender) : ''}${l.rate != null ? ' · ' + l.rate + '%' : ''}${l.payLeft ? ' · נשארו ' + l.payLeft + ' תשלומים' : ''}</small></div><div style="text-align:left"><b style="direction:ltr;display:block">${money(myMonthly(l))}</b><small style="direction:ltr;color:#6a7a8c">${l.partner ? 'מתוך ' + money(l.monthly) + ' · ' : ''}יתרה ${money(l.balance)}</small></div></div>`).join('') : '<p style="font-size:14px;color:#4a5a6c;margin:0 0 6px">מצלמים או מעלים דוח יתרות של המשכנתא, לוח סילוקין או אישור יתרת הלוואה – והמערכת שואבת: יתרה, תשלום חודשי, ריבית, כמה תשלומים נשארו ומסלולים.</p>'}
       <div class="btns"><button class="btn p" id="lnDoc">מסמך הלוואה / משכנתא</button><button class="btn" id="lnMan">הוספה ידנית</button></div>
     </div>
+    ${maaserSettingsHtml()}
     <div class="card"><h3>כרטיסי אשראי ומסגרות</h3>
       ${allCards().length ? allCards().map(c => { const u = c.limit ? cardUsage(c) : null; return `<div class="row" data-cc="${c.id}"><div class="tx2">${esc(cardName(c))}<small>${c.limit ? `מסגרת ${money(c.limit)} · פנוי ${money(c.limit - u.used)}` : 'לא הוגדרה מסגרת – לחצו להוספה'} · חיוב ב־${c.day} לחודש</small></div><b style="direction:ltr;color:#2f6fa3">${c.limit ? money(c.limit) : '+'}</b></div>`; }).join('') : '<p style="font-size:14px;color:#4a5a6c;margin:0 0 6px">כרטיסים יופיעו כאן לבד אחרי ייבוא פירוט ממקס/כאל. אפשר גם להוסיף ידנית.</p>'}
       <button class="btn" id="ccAdd" style="width:100%;margin-top:8px">+ הוספת כרטיס</button>
@@ -1773,6 +1879,7 @@ function renderSet(){
   });
   el.querySelector('#sExp').onclick = exportData;
   el.querySelector('#sWz').onclick = openWizard;
+  bindMaaserSettings(el);
   el.querySelector('#sgFind').onclick = () => suggestFixedModal();
   el.querySelector('#ccAdd').onclick = () => editCard(null);
   el.querySelectorAll('[data-cc]').forEach(r => r.onclick = () => editCard(r.dataset.cc));
@@ -1825,7 +1932,7 @@ async function syncApi(q){
   const ac = new AbortController(), t = setTimeout(() => ac.abort(), 25000);
   try { const r = await fetch(SYNC_URL, {method: 'POST', body: JSON.stringify(q), signal: ac.signal}); return await r.json(); } finally { clearTimeout(t); }
 }
-function payload(){ return JSON.stringify({v: 1, app: 'kis', tx: K.tx, rules: K.rules, fixed: K.fixed, loans: K.loans, cards: K.cards, accts: K.accts, acct: K.acct, goal: K.goal, cfg: K.cfg, prof: K.prof, imports: K.imports, tomb: K.tomb}); }
+function payload(){ return JSON.stringify({v: 1, app: 'kis', tx: K.tx, rules: K.rules, fixed: K.fixed, loans: K.loans, cards: K.cards, accts: K.accts, maaserRules: K.maaserRules, acct: K.acct, goal: K.goal, cfg: K.cfg, prof: K.prof, imports: K.imports, tomb: K.tomb}); }
 function mergeIn(R){
   if (!R || R.app !== 'kis') return;
   const tomb = Object.assign({}, R.tomb || {}); for (const k in K.tomb) tomb[k] = Math.max(tomb[k] || 0, K.tomb[k]);
@@ -1844,6 +1951,7 @@ function mergeIn(R){
   const lm = new Map((K.loans || []).map(l => [l.id, l]));
   for (const l of R.loans || []){ const o = lm.get(l.id); if (!o || (l.mt || 0) > (o.mt || 0)) lm.set(l.id, l); }
   K.loans = [...lm.values()].filter(l => !(tomb['l:' + l.id] && tomb['l:' + l.id] >= (l.mt || 0)));
+  for (const k in R.maaserRules || {}){ const a = R.maaserRules[k], b = (K.maaserRules || {})[k]; if (!b || (a.mt || 0) > (b.mt || 0)){ K.maaserRules = K.maaserRules || {}; K.maaserRules[k] = a; } }
   for (const k in R.rules || {}){ if (!K.rules[k] || (R.rules[k].mt || 0) > (K.rules[k].mt || 0)) K.rules[k] = R.rules[k]; }
   for (const k of ['acct', 'goal', 'cfg', 'prof']) if (R[k] && (R[k].mt || 0) > (K[k].mt || 0)) K[k] = R[k];
   const im = new Map(K.imports.map(i => [i.id, i])); for (const i of R.imports || []) if (!im.has(i.id)) im.set(i.id, i);
