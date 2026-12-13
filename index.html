@@ -157,8 +157,9 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '1.2';
+const VERSION = '1.3';
 const WHATSNEW = [
+  'קריאת צילומי מסך מאפליקציות הבנק ומקס/כאל – כמה צילומים יחד, בלי כפילויות',
   'הלוואות ומשכנתא: מעלים מסמך או לוח סילוקין – והמערכת שואבת יתרה, תשלום חודשי, ריבית ומסלולים',
   'תלוש משכורת – עדכון ההכנסה אוטומטית',
   'התאמה לקבצים של בנק מזרחי טפחות',
@@ -249,7 +250,7 @@ function aiKey(){ if (K.settings.aiKey) return K.settings.aiKey; const s = salSt
 
 /* ---------- עזרים ---------- */
 function toast(t){ const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('on'), 2600); }
-function busy(on, t){ $('#busy').classList.toggle('on', !!on); if (t) $('#busyTx').textContent = t; }
+function busy(on, t){ $('#busy').classList.toggle('on', !!on); if (t) $('#busyTx').innerHTML = t; }
 let modalPushed = false;
 function modal(html, init){
   closeModal(true);
@@ -469,29 +470,48 @@ const AI_PROMPT = `זה מסמך כספי ישראלי: דף חשבון בנק, 
 {"doc_type":"statement","source":"bank|max|cal|isra|card","bank_name":"","frame":מספר או null,"balance":מספר או null,"balance_date":"YYYY-MM-DD" או null,
 "rows":[{"date":"YYYY-MM-DD","charge_date":"YYYY-MM-DD או null","desc":"שם בית העסק / תיאור הפעולה","amount":מספר,"balance":מספר או null,"notes":"למשל תשלום 2 מתוך 6","card4":""}]}
 כללים: amount שלילי להוצאה/חובה, חיובי להכנסה/זכות/זיכוי. בכרטיס אשראי כל עסקה רגילה היא שלילית, זיכוי חיובי. השתמש בסכום החיוב בשקלים.
-העתק כל שורת תנועה, אחת אחת, בלי לדלג ובלי סיכומים ובלי שורות "סה"כ". frame = מסגרת האשראי בחשבון אם מופיעה. balance = היתרה האחרונה בדף.`;
-async function readAiFile(file){
+העתק כל שורת תנועה, אחת אחת, בלי לדלג ובלי סיכומים ובלי שורות "סה"כ". frame = מסגרת האשראי בחשבון אם מופיעה. balance = היתרה האחרונה בדף.
+ייתכן שאלה צילומי מסך מאפליקציה או מאתר (של הבנק, מקס, כאל וכו'), כמה צילומים ברצף של אותו דף: חבר אותם לרשימה אחת, ותנועה שמופיעה בשני צילומים (בגלל גלילה) העתק פעם אחת בלבד.
+אם בצילום אין שנה בתאריך – השתמש בשנה האחרונה כך שהתאריך לא יהיה אחרי היום (${new Date().toLocaleDateString('he-IL')}). "היום"/"אתמול" – לפי התאריך של היום.
+אם הצילומים מגיעים ממקורות שונים (למשל בנק וכרטיס), סמן בכל שורה "source" משלה (bank/max/cal/isra/card). התעלם מכפתורים, פרסומות ותפריטים.`;
+async function filePart(file){
+  let blob = file, mime = file.type || (/\.pdf$/i.test(file.name) ? 'application/pdf' : 'image/jpeg');
+  // צילום גדול – מקטינים (בלי לפגוע בקריאות) כדי שיישלח מהר
+  if (/^image\/(png|jpeg|jpg|webp)/.test(mime) && file.size > 1.5e6){
+    try {
+      const bmp = await createImageBitmap(file); const sc = Math.min(1, 2200 / Math.max(bmp.width, bmp.height));
+      const c = document.createElement('canvas'); c.width = Math.round(bmp.width * sc); c.height = Math.round(bmp.height * sc);
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.88)); mime = 'image/jpeg';
+    } catch(_) {}
+  }
+  const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(blob); });
+  return {inline_data: {mime_type: mime, data}};
+}
+async function readAiFile(fileOrList){
   const key = aiKey();
   if (!key) throw new Error('nokey');
-  const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(file); });
-  const mime = file.type || (/\.pdf$/i.test(file.name) ? 'application/pdf' : 'image/jpeg');
+  const list = Array.isArray(fileOrList) ? fileOrList : [fileOrList], file = list[0];
+  const parts = []; for (const f of list) parts.push(await filePart(f));
   const models = [K.settings.aiModel || 'gemini-3.5-flash', 'gemini-3.5-flash-lite'];
   let lastErr;
   for (const model of [...new Set(models)]){
     for (let attempt = 0; attempt < 2; attempt++){
       try {
         const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {method: 'POST', headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({contents: [{parts: [{text: AI_PROMPT}, {inline_data: {mime_type: mime, data: b64}}]}], generationConfig: {responseMimeType: 'application/json', temperature: 0.1}})});
+          body: JSON.stringify({contents: [{parts: [{text: AI_PROMPT}, ...parts]}], generationConfig: {responseMimeType: 'application/json', temperature: 0.1}})});
         const j = await r.json();
         if (j.error){ lastErr = new Error(j.error.message || 'ai'); if (/high demand|overloaded|unavailable|429|503/i.test(j.error.message || '') && attempt === 0){ await new Promise(s => setTimeout(s, 2500)); continue; } break; }
         const txt = (j.candidates && j.candidates[0] && j.candidates[0].content.parts.map(p => p.text || '').join('')) || '{}';
         const o = JSON.parse(txt.replace(/^```json|```$/g, ''));
         if (o.doc_type === 'loan') return {tables: [], loan: normLoan(o, 'doc')};
         if (o.doc_type === 'payslip') return {tables: [], payslip: o};
-        const rows = (o.rows || []).map(x => ({d: parseDateAny(x.date), desc: normDesc(x.desc), amt: +x.amount, chg: parseDateAny(x.charge_date), bal: x.balance == null ? null : +x.balance, notes: normDesc(x.notes), card4: String(x.card4 || '').slice(-4), hint: ''})).filter(x => x.d && isFinite(x.amt) && x.amt);
         let src = o.source || 'bank'; if (!SRC_NAME[src]) src = 'card';
-        const nameSrc = detectSource('', file.name, null); if (nameSrc === 'max' || nameSrc === 'cal') src = src === 'bank' && /יתרה/.test(file.name) ? 'bank' : (src === 'bank' ? src : nameSrc);
-        return {tables: rows.length ? [{src, rows, title: o.bank_name || ''}] : [], frame: o.frame ? Math.abs(+o.frame) : null, balance: o.balance, balDate: parseDateAny(o.balance_date)};
+        const nameSrc = detectSource('', file.name, null); if ((nameSrc === 'max' || nameSrc === 'cal') && src !== 'bank') src = nameSrc;
+        const today = ymd(new Date());
+        const rows = (o.rows || []).map(x => { let d = parseDateAny(x.date); if (d && d > today){ const y = +d.slice(0, 4) - 1; d = y + d.slice(4); } return {d, desc: normDesc(x.desc), amt: +parseNum(x.amount), chg: parseDateAny(x.charge_date), bal: x.balance == null ? null : +parseNum(x.balance), notes: normDesc(x.notes), card4: String(x.card4 || '').slice(-4), hint: '', src: SRC_NAME[x.source] ? x.source : src}; }).filter(x => x.d && isFinite(x.amt) && x.amt);
+        const bySrc = {}; for (const r of rows) (bySrc[r.src] = bySrc[r.src] || []).push(r);
+        return {tables: Object.entries(bySrc).map(([sr, rr]) => ({src: sr, rows: rr, ai: true, title: o.bank_name || ''})), frame: o.frame ? Math.abs(+o.frame) : null, balance: o.balance, balDate: parseDateAny(o.balance_date)};
       } catch(e){ lastErr = e; }
     }
   }
@@ -507,7 +527,7 @@ function buildTx(table, impId){
     const src = table.src;
     let amt = r.amt;
     // בכרטיס: סכום חיובי בקובץ = הוצאה
-    if (src !== 'bank'){
+    if (src !== 'bank' && !table.ai){
       const credit = /זיכוי|החזר|ביטול/.test(r.notes + ' ' + r.desc);
       amt = credit ? Math.abs(amt) : (amt > 0 ? -amt : amt);
       if (r.amt < 0 && !credit) amt = Math.abs(r.amt); // שורת זיכוי שלילית בקובץ
@@ -520,12 +540,12 @@ function buildTx(table, impId){
 function hashStr(s){ let h1 = 0xdeadbeef, h2 = 0x41c6ce57; for (let i = 0; i < s.length; i++){ const c = s.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); } h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909); h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909); return (h2 >>> 0).toString(36) + (h1 >>> 0).toString(36); }
 function openImport(){
   modal(`<div class="sb"><h3>ייבוא דף בנק או פירוט אשראי</h3>
-    <div class="drop" id="dropBox"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#2f6fa3" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 18v-6M9 15l3 3 3-3"/></svg><b>בחירת קבצים</b>אקסל, CSV, PDF או צילום – בנק, מקס, כאל, משכנתא, הלוואות, תלוש<br><small>אפשר לבחור כמה קבצים יחד (למשל 3 חודשים)</small></div>
+    <div class="drop" id="dropBox"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#2f6fa3" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 18v-6M9 15l3 3 3-3"/></svg><b>בחירת קבצים</b>אקסל, CSV, PDF או צילומי מסך – בנק, מקס, כאל, משכנתא, הלוואות, תלוש<br><small>אפשר לבחור כמה קבצים יחד (למשל 3 חודשים)</small></div>
     <div class="tip" style="margin-top:12px"><b>איך מורידים את הקובץ:</b><br>
     <b>מקס:</b> באתר max.co.il ← פירוט עסקאות ← בחירת חודש ← "ייצוא לאקסל".<br>
     <b>כאל:</b> באתר cal-online.co.il ← פירוט עסקאות ← "ייצוא לאקסל".<br>
-    <b>מזרחי טפחות:</b> באתר או באפליקציה ← עו"ש ← תנועות בחשבון ← בחירת תקופה ← ייצוא לאקסל (או שמירה כ־PDF).<br><b>משכנתא / הלוואה:</b> דוח יתרות, לוח סילוקין או אישור יתרה – PDF, צילום או אקסל.<br><b>תלוש משכורת:</b> PDF או צילום – לעדכון ההכנסה.<br>
-    הכי מדויק מאקסל. קובץ PDF נקרא בעזרת בינה מלאכותית ${aiKey() ? '(מוגדר)' : '– צריך מפתח Gemini בהגדרות'}.</div></div>
+    <b>מזרחי טפחות:</b> באתר או באפליקציה ← עו"ש ← תנועות בחשבון ← בחירת תקופה ← ייצוא לאקסל (או שמירה כ־PDF).<br><b>משכנתא / הלוואה:</b> דוח יתרות, לוח סילוקין או אישור יתרה – PDF, צילום או אקסל.<br><b>תלוש משכורת:</b> PDF או צילום – לעדכון ההכנסה.<br><b>אין קובץ?</b> מצלמים מסך באפליקציה של הבנק או של מקס/כאל, גוללים ומצלמים שוב – ובוחרים את כל הצילומים יחד. תנועה שמופיעה בשני צילומים תיספר פעם אחת.<br>
+    הכי מדויק מאקסל. PDF וצילומי מסך נקראים בעזרת בינה מלאכותית ${aiKey() ? '(מוגדר)' : '– צריך מפתח Gemini בהגדרות'}.</div></div>
     <div class="sf"><div class="btns"><button class="btn" data-close>סגירה</button></div></div>`, ov => {
     ov.querySelector('#dropBox').onclick = () => $('#fileIn').click();
   });
@@ -535,19 +555,26 @@ $('#fileIn').onchange = async e => {
   if (!files.length) return;
   closeModal();
   const res = [], docs = []; let frame = null, balInfo = null;
-  for (const [n, f] of files.entries()){
-    busy(true, `קורא ${files.length > 1 ? `(${n + 1}/${files.length}) ` : ''}${f.name}...`);
+  // צילומי מסך נשלחים יחד (עד 8 בכל פעם) – כי הם בדרך כלל המשך אחד של השני
+  const isImg = f => /^image\//.test(f.type) || /\.(png|jpe?g|webp|heic|heif)$/i.test(f.name);
+  const imgs = files.filter(isImg), units = files.filter(f => !isImg(f)).map(f => [f]);
+  for (let i = 0; i < imgs.length; i += 8) units.push(imgs.slice(i, i + 8));
+  for (const [n, u] of units.entries()){
+    const f = u[0];
+    const label = u.length > 1 ? `${u.length} צילומי מסך` : f.name;
+    busy(true, `קורא ${units.length > 1 ? `(${n + 1}/${units.length}) ` : ''}${esc(label)}...${u.length > 1 || isImg(f) ? '<br><small>קריאת צילומים לוקחת כמה שניות</small>' : ''}`);
     try {
-      const isAi = /\.pdf$/i.test(f.name) || /^image\//.test(f.type) || f.type === 'application/pdf';
-      const r = isAi ? await readAiFile(f) : await readSheetFile(f);
+      const isAi = u.length > 1 || /\.pdf$/i.test(f.name) || isImg(f) || f.type === 'application/pdf';
+      const r = isAi ? await readAiFile(u) : await readSheetFile(f);
+      if (u.length > 1) f._label = label;
       if (r.loan){ docs.push({file: f.name, loan: r.loan}); continue; }
       if (r.payslip){ docs.push({file: f.name, payslip: r.payslip}); continue; }
       if (r.frame) frame = r.frame;
       if (r.balance != null) balInfo = {balance: +r.balance, balDate: r.balDate};
-      for (const t of r.tables) res.push(Object.assign(t, {file: f.name}));
-      if (!r.tables.length) res.push({file: f.name, err: 'notable'});
+      for (const t of r.tables) res.push(Object.assign(t, {file: f._label || f.name}));
+      if (!r.tables.length) res.push({file: f._label || f.name, err: 'notable'});
     } catch(err){
-      res.push({file: f.name, err: err.message === 'nokey' ? 'nokey' : err.message === 'xlsx' ? 'xlsx' : 'read'});
+      res.push({file: u.length > 1 ? label : f.name, err: err.message === 'nokey' ? 'nokey' : err.message === 'xlsx' ? 'xlsx' : 'read'});
     }
   }
   busy(false);
