@@ -21,6 +21,7 @@ body{font-family:'Rubik','Segoe UI','Arial Hebrew',Arial,sans-serif;background:#
 button{cursor:pointer;font:inherit}
 header{position:sticky;top:0;z-index:20;background:linear-gradient(135deg,#1f4f7a,#2f6fa3);color:#fff;padding:calc(env(safe-area-inset-top) + 10px) 14px 10px;display:flex;align-items:center;gap:10px;box-shadow:0 2px 12px rgba(0,0,0,.12)}
 header h1{margin:0;font-size:21px}
+.mBack{flex:none;margin:10px 12px -6px auto;width:38px;height:38px;border-radius:50%;border:0;background:#eef2f6;color:#1f4f7a;display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:2}
 header .sub{font-size:12.5px;opacity:.9;margin-top:2px}
 #syncDot{display:none;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:middle;background:#9fe3bf}
 #syncDot.on{display:inline-block}#syncDot.busy{background:#ffd166}#syncDot.err{background:#ff8a80}
@@ -134,7 +135,8 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <body>
 <div id="updBar">גרסה חדשה מוכנה – לעדכן עכשיו</div>
 <header>
-  <div>
+  <button class="hbtn" id="hBack" aria-label="חזרה" style="display:none;padding:8px 10px"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg></button>
+  <div style="flex:1">
     <h1>כיס חכם <span id="syncDot"></span></h1>
     <div class="sub" id="hSub">ניהול חכם של הכסף בבית</div>
   </div>
@@ -159,8 +161,9 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '3.8';
+const VERSION = '3.9';
 const WHATSNEW = [
+  'חץ חזרה בכל מסך – צעד אחד אחורה בדיוק למקום שהייתם בו (גם בכפתור החזרה של הטלפון)',
   'לחיצה על הכנסות, הוצאות או קבועות שעוד ירדו במסך הבית פותחת פירוט מלא',
   'קובץ גיבוי או קובץ נתונים מתוקן אפשר לטעון גם דרך כפתור הייבוא',
   'כרטיס דביט (חיוב מיידי, כמו כאל): כל חיוב בבנק מותאם לפירוט – בלי כפילויות ובלי לפספס חיובים שאין עליהם פירוט',
@@ -295,7 +298,7 @@ let modalPushed = false;
 function modal(html, init){
   closeModal(true);
   const ov = document.createElement('div'); ov.id = 'ov';
-  ov.innerHTML = `<div class="sheet">${html}</div>`;
+  ov.innerHTML = `<div class="sheet"><button class="mBack" data-close aria-label="חזרה"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg></button>${html}</div>`;
   ov.addEventListener('click', e => { if (e.target === ov || e.target.closest('[data-close]')) closeModal(); });
   document.body.appendChild(ov);
   if (!modalPushed){ history.pushState({m: 1}, ''); modalPushed = true; }
@@ -307,8 +310,17 @@ let ignorePop = false;
 window.addEventListener('popstate', () => {
   if (ignorePop){ ignorePop = false; return; }
   if ($('#ov')){ modalPushed = false; $('#ov').remove(); return; }
-  if (curView !== 'home'){ show('home', true); }
+  goBack();
 });
+// צעד אחורה: חזרה בדיוק למסך הקודם (כולל החודש והסינון שהיו בו)
+let navStack = [];
+function navState(){ return {v: curView, f: JSON.stringify(txFilter), k: curKey, y: scrollY}; }
+function goBack(){
+  const p = navStack.pop();
+  if (!p){ if (curView !== 'home') show('home', true); updBack(); return; }
+  txFilter = JSON.parse(p.f); curKey = p.k; show(p.v, true); scrollTo(0, p.y || 0); updBack();
+}
+function updBack(){ const b = $('#hBack'); if (b) b.style.display = navStack.length || curView !== 'home' ? '' : 'none'; }
 function normDesc(s){ return String(s || '').replace(/[‎‏"'`״׳]/g, '').replace(/\s+/g, ' ').trim(); }
 function mkey(s){ return normDesc(s).toLowerCase().replace(/[0-9#*\/\\\-_.:,()]+/g, ' ').replace(/\s+/g, ' ').trim().split(' ').slice(0, 3).join(' '); }
 function cardIssuer(s){ for (const [id, rx] of CARD_ISSUERS) if (rx.test(s)) return id; return ''; }
@@ -1455,13 +1467,14 @@ let curView = 'home', curKey = null;
 function nowKey(){ return cycleOf(ymd(new Date())); }
 function show(v, fromPop){
   if (v === 'imp'){ openImport(); return; }
+  if (!fromPop && typeof navStack !== 'undefined'){ navStack.push(navState()); if (navStack.length > 30) navStack.shift(); if (ignorePop) setTimeout(() => history.pushState({v}, ''), 80); else history.pushState({v}, ''); }
   curView = v;
   document.querySelectorAll('.view').forEach(s => s.classList.toggle('on', s.id === 'v-' + v));
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
   ({home: renderHome, tx: renderTx, ins: renderIns, set: renderSet}[v])();
-  if (!fromPop && v !== 'home') history.pushState({v}, '');
-  scrollTo(0, 0);
+  scrollTo(0, 0); updBack();
 }
+$('#hBack').onclick = () => { if ($('#ov')) closeModal(); else if (navStack.length) history.back(); else goBack(); };
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => show(b.dataset.v));
 $('#hImport').onclick = openImport;
 const ICON = {
