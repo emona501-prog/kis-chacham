@@ -161,7 +161,7 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '5.4';
+const VERSION = '5.5';
 const WHATSNEW = [
   'תובנות לחודש: לוחצים על תובנה ומגיעים ישר לפרטים – עסקאות בתשלומים, קטגוריה, כרטיס או מצב הבנק',
   'הלוואות ומשכנתא: המערכת משווה למה שיורד בפועל מהבנק – מזהה ערב/שותף שמשלם חלק, ותשלומי הלוואה שעוד לא הוגדרו',
@@ -1625,10 +1625,11 @@ function statDetail(kind, key){
     title = 'קבועות שעוד ירדו החודש';
     const left = K.fixed.filter(f => f.type === 'out' && !['mort','loan','car'].includes(f.wz) && (f.cash || !txs.some(t => t.amt < 0 && fmatch(t.desc, f.match))));
     const lp = leftPicture(key);
-    body = (lp.loanLeft ? line('משכנתא והלוואות', lp.loanLeft, 'לפי מה שיורד מהבנק כל חודש') : '') + left.map(f => line(f.name, +f.amount, `${CATMAP[f.cat] ? CATMAP[f.cat].name : ''}${f.cash ? ' · במזומן' : ''}${f.var ? ' · משתנה (ממוצע)' : ''}${f.day ? ' · בערך ב־' + f.day : ''}`)).join('') || '<p style="color:#8a97a6">כל הקבועות כבר ירדו החודש</p>';
+    body = (lp.loanLeft ? line('משכנתא והלוואות', lp.loanLeft, 'לפי מה שיורד מהבנק כל חודש') : '') + '<small style="color:#6a7a8c;display:block;margin:4px 0">לוחצים על הוצאה כדי לתקן או למחוק (למשל אם היא מופיעה פעמיים – מהשאלון וגם מהוראות הקבע)</small>' + left.map(f => line(f.name, +f.amount, `${CATMAP[f.cat] ? CATMAP[f.cat].name : ''}${f.cash ? ' · במזומן' : ''}${f.var ? ' · משתנה (ממוצע)' : ''}${f.day ? ' · בערך ב־' + f.day : ''} · ${f.wz || f.wzx ? 'מהשאלון' : f.cash ? 'מזומן' : f.match ? 'הוראת קבע / חיוב חוזר' : 'נוספה ידנית'}`, `data-fxe="${f.id}"`)).join('') || '<p style="color:#8a97a6">כל הקבועות כבר ירדו החודש</p>';
     body += `<div class="kv" style="font-weight:700"><span>סה"כ</span><span>${money(b.fixedLeft)}</span></div>`;
   }
   modal(`<div class="sb"><h3>${title}</h3>${body}</div><div class="sf"><div class="btns">${kind !== 'fix' ? `<button class="btn" id="sdAll">לכל התנועות</button>` : ''}<button class="btn p" data-close>סגירה</button></div></div>`, ov => {
+    ov.querySelectorAll('[data-fxe]').forEach(d => d.onclick = () => { closeModal(true); /^cash_/.test(d.dataset.fxe) ? cashSetup() : editFixed(d.dataset.fxe); });
     ov.querySelectorAll('[data-dc]').forEach(d => d.onclick = () => { closeModal(); txFilter = {cat: d.dataset.dc, key, q: '', src: ''}; show('tx'); });
     ov.querySelectorAll('[data-dt]').forEach(d => d.onclick = () => { closeModal(); editTx(d.dataset.dt); });
     ov.querySelectorAll('[data-fin]').forEach(d => d.onclick = () => { closeModal(true); linkIncome(d.dataset.fin, key); });
@@ -1659,12 +1660,15 @@ function cashOutlook(key){
   const bal = accts.reduce((s, a) => s + a.balance, 0), frame = accts.reduce((s, a) => s + (+a.frame || 0), 0);
   const debitIss = new Set(K.tx.filter(t => t.src === 'bank' && /דביט|מיידי/.test(t.desc)).map(t => cardIssuer(t.desc)).filter(Boolean));
   const back = d => ymd(new Date(new Date(d) - 864e5));
-  let cards = 0, manualBank = 0;
+  let cards = 0, manualBank = 0, cardsBill = 0, cardsNext = 0; const endS = ymd(cycleRange(key).e);
   for (const t of K.tx){
     if (t.src === 'bank'){ if (t.manual && t.d > balDate) manualBank += t.amt; continue; }
     if (t.cat === 'internal') continue;
     const late = t.chg ? t.chg > balDate : debitIss.has(t.src) ? t.d >= back(balDate) : (t.pend || t.manual ? t.d >= back(balDate) || t.pend : t.d > balDate);
-    if (late) cards += t.amt;
+    if (!late) continue;
+    cards += t.amt;
+    // חיוב שידוע שיורד עד סוף החודש (למשל מקס ב־10) מול קניות שכבר נעשו ויירדו בחיוב שאחריו
+    if (t.chg && t.chg <= endS || debitIss.has(t.src)) cardsBill += t.amt; else cardsNext += t.amt;
   }
   const txs = K.tx.filter(t => txCycle(t) === key && t.amt > 0);
   const gotIt = f => txs.some(t => fmatch(t.desc, f.match || mkey(f.name).split(' ')[0]));
@@ -1675,7 +1679,7 @@ function cashOutlook(key){
   const lp = leftPicture(key), nonLoan = lp.nonLoanBank, loanLeft = lp.loanLeft;
   const fixLeft = nonLoan + loanLeft;
   const end = bal + frame + manualBank + cards + incToCome - fixLeft;
-  return {bal, frame, balDate, cards, manualBank, incToCome, incList, fixLeft, nonLoan, loanLeft, now: bal + frame + manualBank + cards, end};
+  return {bal, frame, balDate, cards, cardsBill, cardsNext, manualBank, incToCome, incList, fixLeft, nonLoan, loanLeft, now: bal + frame + manualBank + cards, end};
 }
 // ממוצע ההכנסות שנכנסו בפועל ב־3 החודשים המלאים האחרונים (בלי העברות/ביט חד־פעמיים)
 function incHistory(key){
@@ -1808,12 +1812,13 @@ function bindHome(el){
       ${co ? `<h4 style="margin:4px 0 6px">1. מה קורה בבנק עד סוף החודש</h4>
       <div class="kv"><span>יתרה בבנק (נכון ל־${fmtD(co.balDate)})</span><span class="${co.bal < 0 ? 'neg' : ''}">${money(co.bal)}</span></div>
       <div class="kv"><span>ועוד מסגרת האשראי בחשבון</span><span>${money(co.frame)}</span></div>
-      ${co.cards ? `<div class="kv"><span>פחות חיובי אשראי שכבר הוצאתם ועוד לא ירדו מהבנק</span><span class="neg">${money(co.cards)}</span></div>` : ''}
+      ${co.cardsBill ? `<div class="kv"><span>פחות חיוב האשראי הקרוב (כמו שמופיע באפליקציה של הכרטיס)</span><span class="neg">${money(co.cardsBill)}</span></div>` : ''}
+      ${co.cardsNext ? `<div class="kv"><span>פחות קניות באשראי מהימים האחרונים – ייכנסו לחיוב שאחריו, אבל הכסף כבר הוצא</span><span class="neg">${money(co.cardsNext)}</span></div>` : ''}
       ${co.manualBank ? `<div class="kv"><span>תנועות ידניות אחרי תאריך היתרה</span><span>${money(co.manualBank)}</span></div>` : ''}
       <div class="kv" style="font-weight:700"><span>מקום עד המסגרת – עכשיו</span><span class="${co.now < 0 ? 'neg' : 'pos'}">${money(co.now)}</span></div>
       <div class="kv"><span>ועוד הכנסות שעוד ייכנסו החודש${co.incList.length ? ` (${co.incList.map(f => esc(f.name)).join(', ')})` : ''}</span><span class="pos">${money(co.incToCome)}</span></div>
       ${co.loanLeft ? `<div class="kv"><span>פחות משכנתא והלוואות שעוד ירדו מהבנק</span><span class="neg">${money(-co.loanLeft)}</span></div>` : ''}
-      <div class="kv"><span>פחות הוצאות קבועות אחרות שעוד ירדו</span><span class="neg">${money(-co.nonLoan)}</span></div>
+      <div class="kv" id="hcFix" style="cursor:pointer"><span>פחות הוצאות קבועות אחרות שעוד ירדו <span style="color:#2f6fa3;font-weight:700">(לרשימה ›)</span></span><span class="neg">${money(-co.nonLoan)}</span></div>
       <div class="kv" style="border-top:2px solid #e3e9f0;margin-top:6px;padding-top:10px"><span><b>צפוי בסוף החודש (מעל/מתחת למסגרת)</b></span><span class="${co.end < 0 ? 'neg' : 'pos'}"><b>${money(co.end)}</b></span></div>
       ${co.bal < 0 && +K.goal.minusCut ? `<div class="kv"><span>פחות יעד הקטנת המינוס החודש</span><span>${money(-K.goal.minusCut)}</span></div><div class="kv" style="font-weight:700"><span>${co.end - K.goal.minusCut >= 0 ? 'מותר לבזבז' : 'חסר'}</span><span class="${co.end - K.goal.minusCut < 0 ? 'neg' : 'pos'}">${money(Math.abs(co.end - K.goal.minusCut))}</span></div>` : ''}
       <h4 style="margin:16px 0 6px">2. התקציב של החודש (נכנס מול יצא)</h4>` : ''}
@@ -1828,7 +1833,7 @@ function bindHome(el){
       ${co ? `<div class="tip" style="margin-top:12px">במסך הבית מוצג <b>הנמוך מבין השניים</b> (${money(Math.min(co.end - mc2, bl2))}). גם אם החודש נכנס יותר ממה שיצא – אי אפשר להוציא כסף שהבנק לא מאפשר.</div>` : ''}
       ${!co ? `<div class="tip" style="margin-top:12px"><b>למה זה לא כמו המינוס בבנק?</b><br>המספר כאן הוא רק <b>החודש הזה</b> – כמה החשבון ירד או עלה בו. המינוס בבנק (${K.acct.balance != null ? money(K.acct.balance) : ''}) הוא <b>הסכום המצטבר</b> של כל החודשים עד היום. כל חודש בגירעון מוסיף עליו, וכדי לצאת ממנו צריכים חודשים שבהם נכנס יותר ממה שיוצא.</div>` : ''}
       <p style="font-size:14px;color:#4a5a6c">${co || b.actual ? '' : 'זה <b>לא</b> היתרה בבנק – זה החשבון של החודש הזה בלבד: כמה נכנס מול כמה יצא. כדי לחשב גם לפי הבנק – מעדכנים יתרה ומסגרת.'} ${!K.prof.done || !K.fixed.length ? '<br><b>כדי שזה יהיה מדויק:</b> ממלאים את שאלון ההיכרות (הכנסות והוצאות קבועות).' : ''}</p></div>
-      <div class="sf"><div class="btns">${!K.prof.done ? '<button class="btn p" id="hcWz">לשאלון</button>' : ''}<button class="btn" data-close>סגירה</button></div></div>`, ov => { const w = ov.querySelector('#hcWz'); if (w) w.onclick = () => { closeModal(); setTimeout(openWizard, 150); }; }); };
+      <div class="sf"><div class="btns">${!K.prof.done ? '<button class="btn p" id="hcWz">לשאלון</button>' : ''}<button class="btn" data-close>סגירה</button></div></div>`, ov => { const hf = ov.querySelector('#hcFix'); if (hf) hf.onclick = () => { closeModal(true); statDetail('fix', curKey); }; const w = ov.querySelector('#hcWz'); if (w) w.onclick = () => { closeModal(); setTimeout(openWizard, 150); }; }); };
   bindQuick(el);
   const mg = el.querySelector('#mcGoal'); if (mg) mg.onclick = minusGoal;
   const qh = el.querySelector('#quHome'); if (qh) qh.onclick = quickUpdate;
