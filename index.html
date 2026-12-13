@@ -161,8 +161,9 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '4.2';
+const VERSION = '4.3';
 const WHATSNEW = [
+  'בפירוט ההכנסות: לוחצים על הכנסה קבועה ומקשרים אותה למה שנכנס בבנק (למשל משכורת ← המועצה הדתית), או מתקנים סכום',
   'מסך הבית מחשב גם לפי הבנק: יתרה, מסגרת, חיובי אשראי שעוד ירדו והכנסות שעוד ייכנסו – ומראה כמה באמת אפשר להוציא',
   'בשאלון: אפשר להוסיף כל הוצאה קבועה נוספת – עם שם, סכום וקטגוריה',
   'חץ חזרה בכל מסך – צעד אחד אחורה בדיוק למקום שהייתם בו (גם בכפתור החזרה של הטלפון)',
@@ -1487,6 +1488,26 @@ const ICON = {
   prev: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>',
   next: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>'
 };
+// קישור הכנסה קבועה להכנסה שנכנסת בבנק (למשל "משכורת בן/בת הזוג" = "המועצה הדתית")
+function linkIncome(id, key){
+  const f = K.fixed.find(x => x.id === id); if (!f) return;
+  const seen = {}, opts = K.tx.filter(t => t.amt > 0 && (t.src === 'bank' || t.manual) && !['save','cardpay','internal'].includes(t.cat)).sort((a, b) => a.d < b.d ? 1 : -1)
+    .filter(t => { const k = mkey(t.desc); if (seen[k]) { seen[k].n++; return false; } seen[k] = {n: 1, t}; return true; });
+  modal(`<div class="sb"><h3>${esc(f.name)}</h3>
+    <label class="f">שם</label><input class="in" id="liN" value="${esc(f.name)}">
+    <label class="f">סכום בחודש</label><input class="in" id="liA" value="${f.amount}" inputmode="decimal" style="direction:ltr">
+    <label class="f">איך היא מופיעה בבנק?</label>
+    <div id="liL">${opts.map(t => { const k = mkey(t.desc), sel = f.match && fmatch(t.desc, f.match); return `<div class="row" data-lk="${esc(k)}" data-amt="${t.amt}" data-day="${+t.d.slice(8)}" style="cursor:pointer;${sel ? 'background:#e8f4ec;border-radius:10px' : ''}"><div class="tx2">${esc(t.desc)}<small>אחרון: ${fmtD(t.d)} · ${seen[k].n > 1 ? seen[k].n + ' פעמים' : 'פעם אחת'}</small></div><b>${money(t.amt)}</b></div>`; }).join('') || '<p style="color:#8a97a6">אין עדיין הכנסות מהבנק</p>'}</div>
+    <div class="row" data-lk="" style="cursor:pointer"><div class="tx2">לא קשורה לאף אחת מהן</div></div>
+    <button class="link" id="liDel" style="color:#c0392b;margin-top:10px">מחיקת ההכנסה הקבועה</button></div>
+    <div class="sf"><div class="btns"><button class="btn" data-close>ביטול</button><button class="btn p" id="liGo" style="flex:2">שמירה</button></div></div>`, ov => {
+    let pick = f.match || '';
+    ov.querySelectorAll('[data-lk]').forEach(r => r.onclick = () => { pick = r.dataset.lk; ov.querySelectorAll('[data-lk]').forEach(x => x.style.background = x === r ? '#e8f4ec' : ''); ov.querySelectorAll('[data-lk]').forEach(x => x.style.borderRadius = '10px');
+      if (r.dataset.amt){ const a = ov.querySelector('#liA'); if (!parseNum(a.value) || confirm(`לעדכן את הסכום ל־${money(+r.dataset.amt)} כמו שנכנס בפועל?`)) a.value = Math.round(+r.dataset.amt); f.day = +r.dataset.day || f.day; } });
+    ov.querySelector('#liDel').onclick = () => { if (!confirm('למחוק את ההכנסה הקבועה הזאת?')) return; K.fixed = K.fixed.filter(x => x !== f); K.tomb['f:' + f.id] = Date.now(); save(); closeModal(); renderAll(); };
+    ov.querySelector('#liGo').onclick = () => { f.name = ov.querySelector('#liN').value.trim() || f.name; f.amount = Math.abs(parseNum(ov.querySelector('#liA').value) || 0); f.match = pick; f.mt = Date.now(); save(); closeModal(); renderAll(); toast('נשמר'); setTimeout(() => statDetail('inc', key), 150); };
+  });
+}
 // פירוט בלחיצה על הכנסות / הוצאות / קבועות שעוד ירדו
 function statDetail(kind, key){
   const b = budgetFor(key), st = b.st, r = cycleRange(key), cdm = cardDetailMonths();
@@ -1502,15 +1523,16 @@ function statDetail(kind, key){
     body += `<div class="kv" style="margin-top:10px;font-weight:700"><span>סה"כ</span><span class="neg">${money(st.spend)}</span></div>`;
   } else if (kind === 'inc'){
     title = `הכנסות · ${r.label}`;
-    const got = txs.filter(t => t.amt > 0 && (t.src === 'bank' || t.manual) && !['save','cardpay','internal','partner'].includes(t.cat)).sort((a, b) => b.amt - a.amt);
+    const got = txs.filter(t => t.amt > 0 && (t.src === 'bank' || t.manual) && !['save','cardpay','internal','partner'].includes(t.cat)).sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : b.amt - a.amt);
     body = '<h4 style="margin:4px 0 6px">נכנסו בפועל</h4>' + (got.map(t => line(t.desc, t.amt, `${fmtD(t.d)} · ${CATMAP[t.cat] ? CATMAP[t.cat].name : ''}`, `data-dt="${t.id}"`)).join('') || '<p style="color:#8a97a6">עוד לא נכנסו הכנסות החודש</p>');
     body += `<div class="kv" style="font-weight:700"><span>סה"כ נכנס</span><span class="pos">${money(st.inc)}</span></div>`;
     const exp = K.fixed.filter(f => f.type === 'in');
     if (exp.length){
-      body += '<h4 style="margin:14px 0 6px">הכנסות קבועות שהוגדרו</h4>' + exp.map(f => { const inn = f.match && got.some(t => fmatch(t.desc, f.match)); return line(f.name, +f.amount, inn ? 'נכנסה החודש' : (b.isNow ? 'עוד לא נכנסה' : 'לא זוהתה')); }).join('');
+      body += '<h4 style="margin:14px 0 2px">הכנסות קבועות שהוגדרו</h4><small style="color:#6a7a8c;display:block;margin-bottom:4px">לוחצים על הכנסה כדי לקשר אותה למה שנכנס בבנק, או לתקן את הסכום</small>' + exp.map(f => { const inn = f.match && got.some(t => fmatch(t.desc, f.match)); return line(f.name, +f.amount, (inn ? 'נכנסה החודש' : (b.isNow ? 'עוד לא נכנסה' : 'לא זוהתה')) + (f.day ? ` · בערך ב־${f.day}` : ''), `data-fin="${f.id}"`); }).join('');
       body += `<div class="kv"><span>סה"כ צפוי לפי הקבועות</span><span>${money(b.fx.inc)}</span></div>`;
     }
-    if (b.fx.inc > st.inc) body += `<small style="color:#6a7a8c;display:block;margin-top:8px">במסך הבית מוצג הגבוה מבין השניים (${money(b.income)}) – כדי לתכנן לפי מה שאמור להיכנס עד סוף החודש.</small>`;
+    if (b.incCapped) body += `<div class="tip" style="background:#fff6e5;border-color:#f0c36d;margin-top:10px">ההכנסות הקבועות שהוגדרו (${money(b.fx.inc)}) גבוהות ממה שנכנס בפועל בממוצע ב־${b.ih.months} החודשים האחרונים (${money(b.ih.avg)}, בלי העברות וביט) – לכן החישוב לפי ${money(b.ih.avg)}. כדאי לתקן כאן את הסכומים או למחוק הכנסה שלא באמת נכנסת כל חודש.</div>`;
+    else if (b.fx.inc > st.inc) body += `<small style="color:#6a7a8c;display:block;margin-top:8px">התכנון לפי ${money(b.income)} – מה שאמור להיכנס עד סוף החודש.</small>`;
   } else {
     title = 'קבועות שעוד ירדו החודש';
     const left = K.fixed.filter(f => f.type === 'out' && !txs.some(t => t.amt < 0 && fmatch(t.desc, f.match)));
@@ -1520,6 +1542,7 @@ function statDetail(kind, key){
   modal(`<div class="sb"><h3>${title}</h3>${body}</div><div class="sf"><div class="btns">${kind !== 'fix' ? `<button class="btn" id="sdAll">לכל התנועות</button>` : ''}<button class="btn p" data-close>סגירה</button></div></div>`, ov => {
     ov.querySelectorAll('[data-dc]').forEach(d => d.onclick = () => { closeModal(); txFilter = {cat: d.dataset.dc, key, q: '', src: ''}; show('tx'); });
     ov.querySelectorAll('[data-dt]').forEach(d => d.onclick = () => { closeModal(); editTx(d.dataset.dt); });
+    ov.querySelectorAll('[data-fin]').forEach(d => d.onclick = () => { closeModal(true); linkIncome(d.dataset.fin, key); });
     const a = ov.querySelector('#sdAll'); if (a) a.onclick = () => { closeModal(); txFilter = {cat: '', key, q: '', src: ''}; show('tx'); };
   });
 }
