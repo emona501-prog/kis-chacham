@@ -157,7 +157,7 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '1.3';
+const VERSION = '1.4';
 const WHATSNEW = [
   'קריאת צילומי מסך מאפליקציות הבנק ומקס/כאל – כמה צילומים יחד, בלי כפילויות',
   'הלוואות ומשכנתא: מעלים מסמך או לוח סילוקין – והמערכת שואבת יתרה, תשלום חודשי, ריבית ומסלולים',
@@ -368,8 +368,8 @@ function findCols(row){
 }
 function detectSource(allText, fileName, cols){
   const t = (fileName + ' ' + allText).toLowerCase();
-  if (/מקס|max\b|maxit|max it|לאומי קארד/.test(t) && !/יתרה/.test(allText.slice(0, 2000))) return 'max';
-  if (/כאל|\bcal\b|visa cal|ויזה כאל/.test(t) && !/יתרה/.test(allText.slice(0, 2000))) return 'cal';
+  if (/כאל|\bcal\b|visa cal|ויזה כאל|כרטיסי אשראי לישראל|פירוט חיובים לכרטיס/.test(t) && !/יתרה/.test(allText.slice(0, 2000))) return 'cal';
+  if (/מקס(?!ימ)|max\b|maxit|max it|לאומי קארד/.test(t) && !/יתרה/.test(allText.slice(0, 2000))) return 'max';
   if (/ישראכרט|isracard|אמריקן אקספרס/.test(t)) return 'isra';
   if (cols && (cols.bal >= 0 || cols.debit >= 0 || cols.credit >= 0)) return 'bank';
   if (/שם בית/.test(allText)) return 'card';
@@ -550,10 +550,10 @@ function openImport(){
     ov.querySelector('#dropBox').onclick = () => $('#fileIn').click();
   });
 }
-$('#fileIn').onchange = async e => {
-  const files = [...e.target.files]; e.target.value = '';
-  if (!files.length) return;
-  closeModal();
+$('#fileIn').onchange = e => { const files = [...e.target.files]; e.target.value = ''; if (files.length) processFiles(files); };
+let failedFiles = [];
+async function processFiles(files){
+  closeModal(); failedFiles = [];
   const res = [], docs = []; let frame = null, balInfo = null;
   // צילומי מסך נשלחים יחד (עד 8 בכל פעם) – כי הם בדרך כלל המשך אחד של השני
   const isImg = f => /^image\//.test(f.type) || /\.(png|jpe?g|webp|heic|heif)$/i.test(f.name);
@@ -574,6 +574,7 @@ $('#fileIn').onchange = async e => {
       for (const t of r.tables) res.push(Object.assign(t, {file: f._label || f.name}));
       if (!r.tables.length) res.push({file: f._label || f.name, err: 'notable'});
     } catch(err){
+      if (err.message === 'nokey') failedFiles.push(...u);
       res.push({file: u.length > 1 ? label : f.name, err: err.message === 'nokey' ? 'nokey' : err.message === 'xlsx' ? 'xlsx' : 'read'});
     }
   }
@@ -581,7 +582,7 @@ $('#fileIn').onchange = async e => {
   if (docs.length && !res.length){ reviewDocs(docs); return; }
   if (docs.length) pendingDocs = docs;
   reviewImport(res, frame, balInfo);
-};
+}
 let pendingDocs = null;
 function reviewImport(res, frame, balInfo){
   const impId = uid();
@@ -589,7 +590,7 @@ function reviewImport(res, frame, balInfo){
   const bad = res.filter(r => r.err);
   const existing = new Set(K.tx.map(t => t.id));
   const groups = good.map(t => { const tx = buildTx(t, impId); const fresh = tx.filter(x => !existing.has(x.id) && !K.tomb[x.id]); fresh.forEach(x => existing.add(x.id)); return {t, tx, fresh}; });
-  const errTx = {nokey: 'קובץ PDF – צריך מפתח Gemini בהגדרות כדי לקרוא אותו', notable: 'לא מצאתי בקובץ טבלת תנועות', read: 'לא הצלחתי לקרוא את הקובץ', xlsx: 'רכיב קריאת האקסל לא נטען – בדקו אינטרנט'};
+  const errTx = {nokey: 'כדי לקרוא PDF וצילומי מסך צריך מפתח Gemini (חינמי)', notable: 'לא מצאתי בקובץ טבלת תנועות', read: 'לא הצלחתי לקרוא את הקובץ', xlsx: 'רכיב קריאת האקסל לא נטען – בדקו אינטרנט'};
   const total = groups.reduce((s, g) => s + g.fresh.length, 0);
   const bankRows = groups.filter(g => g.t.src === 'bank').flatMap(g => g.tx).filter(x => x.bal != null).sort((a, b) => a.d < b.d ? -1 : 1);
   const lastBal = balInfo || (bankRows.length ? {balance: bankRows[bankRows.length - 1].bal, balDate: bankRows[bankRows.length - 1].d} : null);
@@ -608,7 +609,11 @@ function reviewImport(res, frame, balInfo){
       ${g.t.src === 'bank' ? `<div class="kv"><span>הכנסות</span><span class="pos">${money(sum(x => x.amt > 0))}</span></div>` : ''}
       ${top.length ? `<div style="margin-top:6px;font-size:13.5px;color:#4a5a6c">${top.map(([c, v]) => `<span class="pill" style="margin:2px">${CATMAP[c].name}: ${money(v)}</span>`).join(' ')}</div>` : ''}
     </div>`;
-  }).join('') + bad.map(b => `<div class="tip w" style="margin-bottom:8px"><b>${esc(b.file)}</b><br>${errTx[b.err]}</div>`).join('');
+  }).join('') + bad.map(b => `<div class="tip w" style="margin-bottom:8px"><b>${esc(b.file)}</b><br>${errTx[b.err]}</div>`).join('')
+  + (bad.some(b => b.err === 'nokey') ? `<div class="card" style="box-shadow:none;border:1.5px solid #f3d6a8"><h3>מפתח Gemini</h3>
+      <p style="font-size:14px;margin-top:0">אם יש מפתח בסל חכם: שם ← הגדרות ← מעתיקים את המפתח, ומדביקים כאן. אין מפתח? מקבלים בחינם תוך דקה באתר <b>aistudio.google.com/apikey</b> ← Create API key.</p>
+      <div style="display:flex;gap:6px"><input class="in" id="riKey" placeholder="AIza..." style="direction:ltr;flex:1"><button class="btn" id="riPaste">הדבקה</button></div>
+      <button class="btn p" id="riKeyGo" style="width:100%;margin-top:8px">שמירה וקריאת הקבצים</button></div>` : '');
   modal(`<div class="sb"><h3>${total ? `נמצאו ${total} תנועות חדשות` : 'אין תנועות חדשות לייבוא'}</h3>
     ${html || '<p>לא נמצאו קבצים מתאימים.</p>'}
     ${hasBank ? `<label class="f">יתרה בחשבון (לפי הדף)</label><input class="in" id="riBal" inputmode="decimal" style="direction:ltr" value="${lastBal ? lastBal.balance : ''}">
@@ -619,6 +624,17 @@ function reviewImport(res, frame, balInfo){
       const g = groups[+sel.dataset.src]; g.t.src = sel.value;
       closeModal(true); modalPushed = true; reviewImport(res.map(r => r === g.t ? g.t : r), frame, balInfo);
     });
+    const kg = ov.querySelector('#riKeyGo');
+    if (kg){
+      ov.querySelector('#riPaste').onclick = async () => { try { ov.querySelector('#riKey').value = (await navigator.clipboard.readText()).trim(); } catch(_) { ov.querySelector('#riKey').focus(); } };
+      kg.onclick = () => {
+        const k = ov.querySelector('#riKey').value.trim();
+        if (!/^AIza[\w-]{20,}$/.test(k)) return toast('המפתח לא נראה תקין – הוא מתחיל ב-AIza');
+        K.settings.aiKey = k; save(true);
+        const again = failedFiles.slice(); const g = ov.querySelector('#riGo');
+        if (g){ g.click(); setTimeout(() => processFiles(again), 600); } else processFiles(again);
+      };
+    }
     const go = ov.querySelector('#riGo'); if (go) go.onclick = () => {
       const all = groups.flatMap(g => g.fresh);
       K.tx = K.tx.concat(all);
