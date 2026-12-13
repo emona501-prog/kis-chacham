@@ -161,8 +161,9 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '3.9';
+const VERSION = '4.0';
 const WHATSNEW = [
+  'בשאלון: אפשר להוסיף כל הוצאה קבועה נוספת – עם שם, סכום וקטגוריה',
   'חץ חזרה בכל מסך – צעד אחד אחורה בדיוק למקום שהייתם בו (גם בכפתור החזרה של הטלפון)',
   'לחיצה על הכנסות, הוצאות או קבועות שעוד ירדו במסך הבית פותחת פירוט מלא',
   'קובץ גיבוי או קובץ נתונים מתוקן אפשר לטעון גם דרך כפתור הייבוא',
@@ -1658,6 +1659,7 @@ function openWizard(){
     adults: P.adults || 2, kids: P.kids || 0,
     inc: inc.length ? inc.map(f => ({id: f.id, name: f.name, amount: f.amount, day: f.day})) : [{name: 'משכורת שלי', amount: '', day: ''}, {name: 'משכורת בן/בת הזוג', amount: '', day: ''}, {name: 'קצבת ילדים', amount: '', day: 20}],
     fx: Object.fromEntries(WZ_FIXED.map(([k]) => [k, byKey(k) ? byKey(k).amount : ''])),
+    ex: K.fixed.filter(f => f.type === 'out' && f.wzx).map(f => ({id: f.id, name: f.name, amount: f.amount, cat: f.cat || 'other'})),
     bank: K.acct.bank || '', frame: K.acct.frame || '', bal: K.acct.balance ?? '', cards: Object.assign({max: {on: false, day: 10}, cal: {on: false, day: 10}, isra: {on: false, day: 2}}, P.cards || {}),
     cycle: K.cfg.cycleDay || 1, save: K.goal.savePct, goal: P.goal || '', goalAmt: P.goalAmt || '', maaser: !!P.maaser
   }};
@@ -1674,7 +1676,12 @@ function wzDraw(){
       <button class="link" id="wzAddInc" style="margin-top:8px">+ עוד הכנסה</button>
       <label class="f">באיזה יום בחודש נכנסת המשכורת העיקרית? (מכאן נספור את "החודש")</label><input class="in" data-k="cycle" inputmode="numeric" value="${d.cycle}">`,
     () => `<h3>הוצאות קבועות</h3><p>כמה יוצא כל חודש על כל אחד מאלה? משאירים ריק את מה שלא רלוונטי.</p>
-      ${WZ_FIXED.map(([k, n]) => `<div style="display:flex;align-items:center;gap:8px;margin-top:7px"><span style="flex:2;font-size:15px">${n}</span><input class="in" data-fx="${k}" value="${d.fx[k]}" inputmode="decimal" style="flex:1;direction:ltr;padding:8px" placeholder="₪"></div>`).join('')}`,
+      ${WZ_FIXED.map(([k, n]) => `<div style="display:flex;align-items:center;gap:8px;margin-top:7px"><span style="flex:2;font-size:15px">${n}</span><input class="in" data-fx="${k}" value="${d.fx[k]}" inputmode="decimal" style="flex:1;direction:ltr;padding:8px" placeholder="₪"></div>`).join('')}
+      <h4 style="margin:18px 0 4px">הוצאות קבועות נוספות</h4><small style="color:#6a7a8c">כל הוצאה שחוזרת כל חודש ולא מופיעה למעלה – שכר לימוד, חוג, מטפלת, עזרה להורים, תמיכה בילדים…</small>
+      ${d.ex.map((r, i) => `<div style="border:1px solid #e3e9f0;border-radius:12px;padding:8px;margin-top:8px"><div style="display:flex;gap:6px"><input class="in" data-ex="${i}" data-f="name" value="${esc(r.name)}" style="flex:2;padding:8px" placeholder="מה ההוצאה?"><input class="in" data-ex="${i}" data-f="amount" value="${r.amount}" inputmode="decimal" style="flex:1;direction:ltr;padding:8px" placeholder="₪"><button class="link" data-exdel="${i}" aria-label="מחיקה" style="color:#c0392b;padding:0 6px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+        <select class="in" data-ex="${i}" data-f="cat" style="margin-top:6px;padding:7px">${CATS.filter(([id]) => !['cardpay','internal','salary','allow','incother','partner'].includes(id)).map(([id, n]) => `<option value="${id}"${id === r.cat ? ' selected' : ''}>${n}</option>`).join('')}</select></div>`).join('')}
+      <button class="btn" id="wzAddEx" style="width:100%;margin-top:10px">+ הוספת הוצאה נוספת</button>
+      ${(() => { const o = K.fixed.filter(f => f.type === 'out' && !f.wz && !f.wzx); return o.length ? `<small style="color:#6a7a8c;display:block;margin-top:10px">ועוד ${o.length} הוצאות קבועות שכבר במערכת (מהוראות קבע ומהייבוא) – ${money(o.reduce((a, f) => a + (+f.amount || 0), 0))} בחודש. לא צריך להכניס אותן שוב.</small>` : ''; })()}`,
     () => `<h3>הבנק וכרטיסי האשראי</h3>
       <label class="f">באיזה בנק החשבון הראשי?</label><select class="in" data-k="bank"><option value="">בחירה…</option>${BANKS.map(([n]) => `<option${n === d.bank ? ' selected' : ''}>${n}</option>`).join('')}</select>
       <label class="f">מסגרת האשראי בחשבון (כמה הבנק מאפשר להיות במינוס)</label><input class="in" data-k="frame" inputmode="numeric" style="direction:ltr" value="${d.frame}" placeholder="למשל 10000">
@@ -1687,7 +1694,7 @@ function wzDraw(){
       <label class="f">סכום היעד (לא חובה)</label><input class="in" data-k="goalAmt" inputmode="numeric" style="direction:ltr" value="${d.goalAmt}" placeholder="₪">
       <label class="f">כמה אחוז מההכנסה לנסות לחסוך כל חודש?</label><input class="in" data-k="save" inputmode="numeric" style="direction:ltr" value="${d.save}">
       <label style="display:flex;gap:8px;align-items:center;margin-top:14px;font-size:15px"><input type="checkbox" id="wzMaaser" ${d.maaser ? 'checked' : ''}> לחשב גם מעשר כספים (10% מההכנסה) ולעקוב מול התרומות</label><small style="color:#6a7a8c;display:block;margin-top:6px;line-height:1.5">בהגדרות ← "מעשרות וצדקה" בוחרים מה עוד נחשב למעשרות (למשל תלמוד תורה), ובכל תנועה אפשר לסמן "להחשיב למעשרות".</small>`,
-    () => { const fxSum = Object.values(d.fx).reduce((a, b) => a + (parseNum(b) || 0), 0), incSum = d.inc.reduce((a, r) => a + (parseNum(r.amount) || 0), 0);
+    () => { const fxSum = Object.values(d.fx).reduce((a, b) => a + (parseNum(b) || 0), 0) + d.ex.reduce((a, r) => a + (parseNum(r.amount) || 0), 0) + K.fixed.filter(f => f.type === 'out' && !f.wz && !f.wzx).reduce((a, f) => a + (+f.amount || 0), 0), incSum = d.inc.reduce((a, r) => a + (parseNum(r.amount) || 0), 0);
       const free = incSum - fxSum - incSum * (parseNum(d.save) || 0) / 100;
       return `<h3>סיכום</h3>
       <div class="kv"><span>הכנסות קבועות</span><span class="pos">${money(incSum)}</span></div>
@@ -1703,6 +1710,7 @@ function wzDraw(){
       ov.querySelectorAll('[data-k]').forEach(i => d[i.dataset.k] = i.value);
       ov.querySelectorAll('[data-inc]').forEach(i => d.inc[+i.dataset.inc][i.dataset.f] = i.value);
       ov.querySelectorAll('[data-fx]').forEach(i => d.fx[i.dataset.fx] = i.value);
+      ov.querySelectorAll('[data-ex]').forEach(i => d.ex[+i.dataset.ex][i.dataset.f] = i.value);
       ov.querySelectorAll('[data-card]').forEach(i => d.cards[i.dataset.card].on = i.checked);
       ov.querySelectorAll('[data-cday]').forEach(i => d.cards[i.dataset.cday].day = +i.value || 0);
       ov.querySelectorAll('[data-climit]').forEach(i => d.cards[i.dataset.climit].limit = Math.abs(parseNum(i.value) || 0));
@@ -1710,6 +1718,8 @@ function wzDraw(){
       if (ov.querySelector('#wzBal')){ const v = readSigned(ov, 'wzBal'); d.bal = v == null ? '' : v; }
     };
     bindSigned(ov);
+    const ae = ov.querySelector('#wzAddEx'); if (ae) ae.onclick = () => { grab(); d.ex.push({name: '', amount: '', cat: 'other'}); closeModal(true); wzDraw(); setTimeout(() => { const ins = document.querySelectorAll('#ov [data-f="name"][data-ex]'); const l = ins[ins.length - 1]; if (l){ l.scrollIntoView({block: 'center'}); l.focus(); } }, 50); };
+    ov.querySelectorAll('[data-exdel]').forEach(b => b.onclick = () => { grab(); d.ex.splice(+b.dataset.exdel, 1); closeModal(true); wzDraw(); });
     const a = ov.querySelector('#wzAddInc'); if (a) a.onclick = () => { grab(); d.inc.push({name: '', amount: '', day: ''}); closeModal(true); wzDraw(); };
     ov.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { d.goal = b.dataset.g; ov.querySelectorAll('[data-g]').forEach(x => x.classList.toggle('on', x === b)); });
     const bk = ov.querySelector('#wzBack'); if (bk) bk.onclick = () => { grab(); wz.step--; closeModal(true); wzDraw(); };
@@ -1718,9 +1728,10 @@ function wzDraw(){
 }
 function wzSave(){
   const d = wz.d, now = Date.now();
-  const keepOut = K.fixed.filter(f => f.type === 'out' && !f.wz);
+  const keepOut = K.fixed.filter(f => f.type === 'out' && !f.wz && !f.wzx);
   const inc = d.inc.filter(r => r.name && parseNum(r.amount)).map(r => ({id: r.id || uid(), type: 'in', name: r.name, amount: Math.abs(parseNum(r.amount)), day: +r.day || 0, mt: now}));
   const out = WZ_FIXED.filter(([k]) => parseNum(d.fx[k])).map(([k, n, cat, match]) => { const old = K.fixed.find(f => f.wz === k); return {id: old ? old.id : uid(), wz: k, type: 'out', name: n.replace(/ \(.*\)/, ''), amount: Math.abs(parseNum(d.fx[k])), day: old ? old.day : 0, cat, match: old ? old.match : match, mt: now}; });
+  for (const r of d.ex) if (r.name && parseNum(r.amount)){ const old = K.fixed.find(f => f.id === r.id); out.push({id: r.id || uid(), wzx: true, type: 'out', name: r.name.trim(), amount: Math.abs(parseNum(r.amount)), day: old ? old.day : 0, cat: r.cat || 'other', match: old && old.match ? old.match : mkey(r.name).split(' ').slice(0, 2).join(' '), mt: now}); }
   for (const f of K.fixed) if (!inc.some(x => x.id === f.id) && !out.some(x => x.id === f.id) && !keepOut.includes(f)) K.tomb['f:' + f.id] = now;
   K.fixed = inc.concat(out, keepOut);
   if (parseNum(d.frame) != null) K.acct.frame = Math.abs(parseNum(d.frame));
