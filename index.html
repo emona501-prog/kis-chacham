@@ -159,8 +159,9 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '3.4';
+const VERSION = '3.5';
 const WHATSNEW = [
+  'גיבוי מלא לקובץ ושחזור – בהגדרות',
   'הוראות קבע: המערכת בודקת בהיסטוריה אם הסכום באמת קבוע, או משתנה (כמו כביש 6 או המים) – ואז לוקחת ממוצע חודשי לפי מה שירד בפועל',
   'קריאת מסך "פירוט הוראות הקבע" גם מאתר/אפליקציית מקס וכאל',
   'עסקאות בתשלומים נספרות בחודש שבו התשלום יורד – ולא בחודש של הקנייה המקורית',
@@ -2045,6 +2046,8 @@ function renderSet(){
       ${K.imports.length ? K.imports.slice().reverse().map(i => `<div class="row"><div class="tx2">${esc(i.files)}<small>${fmtD(i.date)} · ${i.n} תנועות</small></div><button class="link r" data-delimp="${i.id}">מחיקה</button></div>`).join('') : '<div class="empty" style="padding:8px">עוד לא יובאו קבצים</div>'}
     </div>
     <div class="card"><h3>נתונים</h3>
+      <div class="row"><div class="tx2">גיבוי מלא<small>קובץ אחד עם כל הנתונים (בלי מפתח Gemini) – לשמירה, או לשליחה ל־Claude לבדיקה ותיקון</small></div><button class="link" id="sBak">גיבוי</button></div>
+      <div class="row"><div class="tx2">שחזור מגיבוי<small>טוען קובץ גיבוי (גם קובץ מתוקן שקיבלתם) ומחליף את הנתונים</small></div><button class="link" id="sRes">שחזור</button></div>
       <div class="row"><div class="tx2">ייצוא לניתוח<small>קובץ עם כל התנועות – אפשר להעלות ל־Claude לניתוח מעמיק</small></div><button class="link" id="sExp">ייצוא</button></div>
       <div class="row"><div class="tx2">מחיקת כל התנועות<small>ההגדרות והקבועים נשארים</small></div><button class="link r" id="sClr">מחיקה</button></div>
     </div>
@@ -2064,6 +2067,8 @@ function renderSet(){
     K.tx = K.tx.filter(t => t.imp !== id); K.imports = K.imports.filter(i => i.id !== id); save(); renderAll(); toast('נמחק');
   });
   el.querySelector('#sExp').onclick = exportData;
+  el.querySelector('#sBak').onclick = backupData;
+  el.querySelector('#sRes').onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json'; i.onchange = () => { const f = i.files[0]; if (f) f.text().then(restoreData); }; i.click(); };
   el.querySelector('#sWz').onclick = openWizard;
   bindMaaserSettings(el);
   el.querySelector('#sgFind').onclick = () => suggestFixedModal();
@@ -2100,6 +2105,31 @@ function editFixed(id, type){
       save(); closeModal(); renderAll();
     };
     const d = ov.querySelector('#fDel'); if (d) d.onclick = () => { K.fixed = K.fixed.filter(x => x !== f); K.tomb['f:' + f.id] = Date.now(); save(); closeModal(); renderAll(); };
+  });
+}
+function backupData(){
+  const data = JSON.parse(payload()); data.backup = ymd(new Date()); data.version = VERSION;
+  const blob = new Blob([JSON.stringify(data)], {type: 'application/json'});
+  const file = new File([blob], `kis-backup-${ymd(new Date())}.json`, {type: 'application/json'});
+  if (navigator.canShare && navigator.canShare({files: [file]})) navigator.share({files: [file], title: 'כיס חכם – גיבוי'}).catch(() => {});
+  else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click(); }
+}
+function restoreData(text){
+  let R; try { R = JSON.parse(text); } catch(_) { return toast('הקובץ לא נקרא – צריך קובץ גיבוי של כיס חכם'); }
+  if (!R || R.app !== 'kis' || !Array.isArray(R.tx)) return toast('זה לא קובץ גיבוי של כיס חכם');
+  modal(`<div class="sb"><h3>שחזור מגיבוי</h3><p style="font-size:15px;line-height:1.6">בקובץ: <b>${R.tx.length}</b> תנועות, ${(R.fixed || []).length} קבועות, ${(R.loans || []).length} הלוואות${R.backup ? ` · מתאריך ${fmtD(R.backup)}` : ''}.<br>הנתונים הנוכחיים (${K.tx.length} תנועות) יוחלפו. אם יש חשבון משותף – גם בטלפון השני.</p></div>
+    <div class="sf"><div class="btns"><button class="btn" data-close>ביטול</button><button class="btn p" id="rsGo">החלפה</button></div></div>`, ov => {
+    ov.querySelector('#rsGo').onclick = () => {
+      const now = Date.now(), keepIds = new Set(R.tx.map(t => t.id)), fIds = new Set((R.fixed || []).map(f => f.id));
+      for (const t of K.tx) if (!keepIds.has(t.id)) K.tomb[t.id] = now;
+      for (const f of K.fixed) if (!fIds.has(f.id)) K.tomb['f:' + f.id] = now;
+      for (const k of ['tx','rules','fixed','loans','cards','accts','maaserRules','imports']) if (R[k] != null) K[k] = R[k];
+      for (const k of ['acct','goal','cfg','prof']) if (R[k]) K[k] = Object.assign(defaults()[k], R[k]);
+      const bump = now + 1; for (const arr of [K.tx, K.fixed, K.loans || [], K.cards || [], K.accts || []]) for (const x of arr) x.mt = bump;
+      for (const k of ['acct','goal','cfg','prof']) K[k].mt = bump;
+      for (const id of keepIds) delete K.tomb[id]; for (const id of fIds) delete K.tomb['f:' + id];
+      save(); closeModal(); renderAll(); toast('השחזור הושלם');
+    };
   });
 }
 function exportData(){
