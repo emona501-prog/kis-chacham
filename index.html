@@ -159,8 +159,10 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '2.9';
+const VERSION = '3.0';
 const WHATSNEW = [
+  'חשבון מעשרות מצטבר: כל הכנסה מוסיפה מיד את המעשר, כל צדקה מורידה – וסגירה חודשית ב־10 לחודש',
+  'הכנסה במזומן בלחיצה – והמעשר עליה מחושב מיד',
   'כיס הצדקה: כל צדקה (מזומן, ביט, אשראי) נספרת, עם סיכום לפי חודש עברי',
   'מעשרות: בוחרים מה נחשב למעשרות – קטגוריות, בתי עסק או תנועה בודדת – ורואים כמה ניתן מתוך כמה',
   'זיהוי אוטומטי של חיובים והכנסות שחוזרים כל חודש – הוספה לקבועים בלחיצה',
@@ -725,6 +727,7 @@ function reviewImport(res, frame, balInfo){
         A.mt = Date.now();
       }
       const intl = markInternal();
+      maaserToast(all.filter(isMaaserIncome).reduce((a, t) => a + t.amt, 0));
       K.onb.imported = true;
       save(); closeModal(); renderAll(); show('home');
       toast(all.length ? `יובאו ${all.length} תנועות` + (repl ? ` · ${repl} ידניות הוחלפו בשורות מהבנק` : '') + (intl ? ` · ${intl} העברות בין החשבונות זוהו` : '') + (balInfo ? ` · היתרה ${money(A.balance)}` : '') : `היתרה עודכנה (${acctName(A)}): ${money(A.balance)}`);
@@ -1114,8 +1117,7 @@ function tzedakaHomeHtml(){
   return `<div class="card"><h3>כיס הצדקה <span class="r">${esc(r.label)}</span></h3>
     <div style="display:flex;align-items:baseline;gap:8px"><b style="font-size:26px;color:#a8740a;direction:ltr">${money(cur.sum)}</b><small style="color:#6a7a8c">ניתנו החודש</small></div>
     ${Object.keys(cur.how).length ? `<div style="margin-top:4px">${Object.entries(cur.how).map(([h, v]) => `<span class="pill" style="margin:2px">${h}: ${money(v)}</span>`).join('')}</div>` : ''}
-    ${ms && ms.inc ? `<div style="margin-top:10px;font-size:14.5px">${K.prof.maaserPct === 20 ? 'חומש' : 'מעשר'} ${esc(cr.label)}: <b>${money(ms.given)}</b> מתוך ${money(ms.due)} ${ms.given >= ms.due ? '<span style="color:#1e8a5a;font-weight:700">· הושלם</span>' : `<span style="color:#6a7a8c">· חסר ${money(ms.due - ms.given)}</span>`}</div>
-      <div style="height:8px;background:#f5ecd7;border-radius:5px;margin-top:5px;overflow:hidden"><i style="display:block;height:100%;width:${Math.min(100, ms.due ? ms.given / ms.due * 100 : 0)}%;background:#d4a017"></i></div>` : ''}
+
     <div class="btns" style="margin-top:10px"><button class="btn" id="tzAdd" style="background:#fbf3df;color:#8a5a00">+ נתתי צדקה</button><button class="btn" id="tzHist">סיכום חודשים</button></div>
   </div>`;
 }
@@ -1164,6 +1166,76 @@ function bindMaaserSettings(el){
   el.querySelectorAll('[data-mc]').forEach(b => b.onclick = () => { const c = b.dataset.mc, a = K.prof.maaserCats = K.prof.maaserCats || []; const i = a.indexOf(c); if (i >= 0) a.splice(i, 1); else a.push(c); K.prof.mt = Date.now(); save(); renderSet(); });
   el.querySelectorAll('[data-mr]').forEach(b => b.onclick = () => { K.maaserRules[b.dataset.mr] = {on: false, mt: Date.now()}; save(); renderSet(); });
 }
+
+/* ---------- חשבון המעשרות (מצטבר) ---------- */
+// כל הכנסה מוסיפה מיד חוב מעשר, וכל הוצאה שנחשבת למעשרות מורידה אותו. נסגר כל חודש ביום שנבחר (ברירת מחדל 10).
+function isMaaserIncome(t){
+  if (t.amt <= 0 || t.cat === 'internal') return false;
+  if (t.maaserInc === false) return false;
+  if (t.maaserInc === true) return true;
+  return (t.src === 'bank' || t.manual) && ['salary','allow','incother'].includes(t.cat);
+}
+function maaserStart(){ if (K.prof.maaserFrom) return K.prof.maaserFrom; const ds = K.tx.map(t => t.d).sort(); return ds[0] || ymd(new Date()); }
+function maaserPeriod(dstr){
+  const cd = Math.min(28, Math.max(1, +K.prof.maaserDay || 10));
+  const [y, m, d] = dstr.split('-').map(Number);
+  let ey = y, em = m; if (d > cd){ em++; if (em > 12){ em = 1; ey++; } }
+  const end = new Date(ey, em - 1, cd), start = new Date(ey, em - 2, cd + 1);
+  return {key: ymd(end), s: ymd(start), e: ymd(end), label: `${start.getDate()}/${start.getMonth() + 1} – ${end.getDate()}/${end.getMonth() + 1}`};
+}
+function maaserLedger(){
+  const pct = (K.prof.maaserPct || 10) / 100, from = maaserStart();
+  const ev = [];
+  for (const t of K.tx){ if (t.d < from) continue;
+    if (isMaaserIncome(t)) ev.push({t, d: t.d, due: t.amt * pct});
+    else if (isMaaser(t)) ev.push({t, d: t.d, gave: -t.amt}); }
+  ev.sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0);
+  let bal = (+K.prof.maaserOpen || 0); const periods = {};
+  for (const e of ev){ bal += (e.due || 0) - (e.gave || 0); e.bal = bal; const p = maaserPeriod(e.d); const P = periods[p.key] = periods[p.key] || Object.assign({inc: 0, due: 0, gave: 0}, p); if (e.due){ P.inc += e.t.amt; P.due += e.due; } else P.gave += e.gave; P.end = bal; }
+  return {events: ev, balance: bal, periods: Object.values(periods).sort((a, b) => a.key < b.key ? 1 : -1), pct};
+}
+function maaserHomeHtml(){
+  if (!K.prof.maaser) return '';
+  const L = maaserLedger(), cur = maaserPeriod(ymd(new Date())), P = L.periods.find(p => p.key === cur.key) || Object.assign({inc: 0, due: 0, gave: 0}, cur);
+  const owe = L.balance;
+  return `<div class="card" style="border:1.5px solid #f0dfb5"><h3>חשבון ה${L.pct === .2 ? 'חומש' : 'מעשרות'} <span class="r">נסגר ב־${cur.e.slice(8).replace(/^0/, '')}/${+cur.e.slice(5, 7)}</span></h3>
+    <div style="display:flex;align-items:baseline;gap:8px"><b style="font-size:26px;direction:ltr;color:${owe > 0.5 ? '#a8740a' : '#1e8a5a'}">${money(Math.abs(owe))}</b><small style="color:#6a7a8c">${owe > 0.5 ? 'נשאר להפריש' : owe < -0.5 ? 'הפרשת יותר – זכות לחודש הבא' : 'הכול הופרש'}</small></div>
+    <div style="font-size:13.5px;color:#4a5a6c;margin-top:6px;line-height:1.6">בתקופה ${cur.label}: נכנסו ${money(P.inc)} · מעשר עליהן ${money(P.due)} · הופרשו ${money(P.gave)}</div>
+    <div class="btns" style="margin-top:10px"><button class="btn" id="msInc" style="background:#eef7f1;color:#1e8a5a">+ הכנסה במזומן</button><button class="btn" id="msLed">פירוט</button></div>
+  </div>`;
+}
+function maaserLedgerModal(){
+  const L = maaserLedger();
+  modal(`<div class="sb"><h3>פירוט חשבון ה${L.pct === .2 ? 'חומש' : 'מעשרות'}</h3>
+    <p style="margin-top:0;font-size:14px;color:#4a5a6c">כל הכנסה מוסיפה ${Math.round(L.pct * 100)}% לחוב, וכל צדקה/הוצאה שסומנה למעשרות מורידה. מחושב מ־${fmtD(maaserStart())}.</p>
+    ${L.periods.slice(0, 6).map(p => `<div class="card" style="box-shadow:none;border:1.5px solid #e3e9f0;padding:10px"><b>${p.label}</b>
+      <div class="kv"><span>הכנסות</span><span>${money(p.inc)}</span></div><div class="kv"><span>מעשר עליהן</span><span>${money(p.due)}</span></div><div class="kv"><span>הופרש</span><span class="pos">${money(p.gave)}</span></div>
+      <div class="kv" style="border-top:1px solid #eef2f6"><span>יתרה בסוף התקופה</span><span style="color:${p.end > 0.5 ? '#a8740a' : '#1e8a5a'}">${p.end > 0.5 ? 'להפריש ' + money(p.end) : p.end < -0.5 ? 'זכות ' + money(-p.end) : 'מאוזן'}</span></div></div>`).join('') || '<div class="empty">עוד אין הכנסות מאז תחילת החישוב</div>'}
+    <label class="f">תנועות אחרונות</label>
+    ${L.events.slice(-25).reverse().map(e => `<div class="row"><div class="tx2">${esc(e.t.desc)}<small>${fmtD(e.d)} · ${e.due ? 'הכנסה ' + money(e.t.amt) : 'הופרש'}</small></div><b style="direction:ltr;color:${e.due ? '#a8740a' : '#1e8a5a'}">${e.due ? '+' + money(e.due) : '-' + money(e.gave)}</b></div>`).join('')}
+    <label class="f">הגדרות</label>
+    <div style="display:flex;gap:6px;align-items:center"><span style="flex:2;font-size:14.5px">לחשב מתאריך</span><input class="in" id="mlFrom" type="date" value="${maaserStart()}" style="flex:2;direction:ltr;padding:8px"></div>
+    <div style="display:flex;gap:6px;align-items:center;margin-top:6px"><span style="flex:2;font-size:14.5px">יום סגירת החודש</span><input class="in" id="mlDay" inputmode="numeric" value="${K.prof.maaserDay || 10}" style="flex:2;direction:ltr;padding:8px"></div>
+    <div style="display:flex;gap:6px;align-items:center;margin-top:6px"><span style="flex:2;font-size:14.5px">יתרת פתיחה (חוב קודם)</span><input class="in" id="mlOpen" inputmode="decimal" value="${K.prof.maaserOpen || ''}" placeholder="0" style="flex:2;direction:ltr;padding:8px"></div>
+    <small style="color:#6a7a8c;display:block;margin-top:8px;line-height:1.5">הכנסה שלא צריך להפריש ממנה (למשל הלוואה או החזר) – לוחצים עליה במסך "תנועות" ומורידים את הסימון "לחשב ממנה מעשר".</small>
+    </div><div class="sf"><div class="btns"><button class="btn" data-close>סגירה</button><button class="btn p" id="mlSave">שמירה</button></div></div>`, ov => {
+    ov.querySelector('#mlSave').onclick = () => { K.prof.maaserFrom = ov.querySelector('#mlFrom').value || ''; K.prof.maaserDay = Math.max(1, Math.min(28, parseInt(ov.querySelector('#mlDay').value) || 10)); K.prof.maaserOpen = parseNum(ov.querySelector('#mlOpen').value) || 0; K.prof.mt = Date.now(); save(); closeModal(); renderAll(); toast('נשמר'); };
+  });
+}
+function maaserIncomeAdd(){
+  modal(`<div class="sb"><h3>הכנסה במזומן</h3>
+    <label class="f">סכום (₪)</label><input class="in" id="miA" inputmode="decimal" style="direction:ltr">
+    <label class="f">ממה / ממי</label><input class="in" id="miD" placeholder="למשל: עבודה צדדית, מתנה">
+    <label class="f">תאריך</label><input class="in" id="miDt" type="date" value="${ymd(new Date())}" style="direction:ltr">
+    </div><div class="sf"><div class="btns"><button class="btn" data-close>ביטול</button><button class="btn p" id="miGo" style="flex:2">הוספה</button></div></div>`, ov => {
+    ov.querySelector('#miGo').onclick = () => {
+      const a = Math.abs(parseNum(ov.querySelector('#miA').value) || 0); if (!a) return toast('צריך סכום');
+      K.tx.push({id: 'm' + uid(), d: ov.querySelector('#miDt').value || ymd(new Date()), desc: ov.querySelector('#miD').value.trim() || 'הכנסה במזומן', amt: a, src: 'other', manual: true, cat: 'incother', note: 'הכנסה ידנית', imp: '', mt: Date.now()});
+      save(); closeModal(); renderAll(); maaserToast(a);
+    };
+  });
+}
+function maaserToast(inc){ if (K.prof.maaser && inc > 0) setTimeout(() => toast(`נכנסו ${money(inc)} – להפריש למעשר ${money(inc * (K.prof.maaserPct || 10) / 100)}`), 2700); }
 
 /* ---------- חישובים ---------- */
 function liveTx(){ return K.tx; }
@@ -1354,6 +1426,7 @@ function renderHome(){
     ${!allAccts().some(a => a.balance != null) ? `<button class="btn" id="quHome" style="width:100%;margin-bottom:12px">עדכון יתרה מהיר מצילום מסך</button>` : ''}
     ${acctsHomeHtml()}
     ${(() => { const n = fixedSuggestions().length; return n ? `<div class="card" id="sgCard" style="cursor:pointer;border:1.5px solid #cfe3f6"><h3>זיהינו ${n} חיובים/הכנסות שחוזרים כל חודש <span class="r" style="color:#2f6fa3;font-weight:700">לבדיקה</span></h3><small style="color:#6a7a8c">סלולר, אינטרנט, ביטוחים, משכורות… – להוסיף אותם כקבועים בלחיצה</small></div>` : ''; })()}
+    ${maaserHomeHtml()}
     ${tzedakaHomeHtml()}
     ${cardsHomeHtml()}
     <div class="card"><h3>תובנות לחודש</h3>${al.map(([t, a, s]) => `<div class="alert ${t}"><div class="ic">${ICON[t === 'g' ? 'ok' : t === 'i' ? 'info' : 'warn']}</div><div>${esc(a)}${s ? `<small>${esc(s)}</small>` : ''}</div></div>`).join('')}</div>
@@ -1364,6 +1437,8 @@ function renderHome(){
   bindHome(el);
 }
 function bindHome(el){
+  const mi = el.querySelector('#msInc'); if (mi) mi.onclick = maaserIncomeAdd;
+  const ml = el.querySelector('#msLed'); if (ml) ml.onclick = maaserLedgerModal;
   const ta = el.querySelector('#tzAdd'); if (ta) ta.onclick = tzedakaAdd;
   const th = el.querySelector('#tzHist'); if (th) th.onclick = tzedakaHistory;
   const sgc = el.querySelector('#sgCard'); if (sgc) sgc.onclick = () => suggestFixedModal();
@@ -1504,6 +1579,7 @@ function addManual(){
       if (bank && A.balance != null && (!A.balDate || d >= A.balDate)){ A.balance = Math.round((A.balance + amt) * 100) / 100; A.mt = Date.now(); }
       save(); closeModal(); renderAll();
       toast(bank && A.balance != null ? `נשמר · היתרה עכשיו ${money(A.balance)}` : 'נשמר');
+      if (amt > 0) maaserToast(amt);
     };
   });
   draw();
@@ -1624,6 +1700,7 @@ function qReview(items, partial){
       if (balCh){ K.acct.balance = Math.round((K.acct.balance + balCh) * 100) / 100; K.acct.mt = now; }
       save(); closeModal(); const qi = $('#qIn'); if (qi) qi.value = ''; renderAll();
       toast(`נוספו ${items.length} תנועות` + (balCh ? ` · היתרה ${money(K.acct.balance)}` : ''));
+      maaserToast(items.filter(x => (x._t || (x.amt > 0 ? 'in' : 'out')) === 'in').reduce((a, x) => a + (x._a ?? Math.abs(x.amt)), 0));
     };
   });
 }
@@ -1697,6 +1774,7 @@ function editTx(id){
     ${t.note ? `<div class="kv"><span>הערה</span><span style="direction:rtl;font-weight:500">${esc(t.note)}</span></div>` : ''}
     <label class="f">קטגוריה</label>
     <div class="catgrid">${CATS.map(([cid, n, col]) => `<button data-c="${cid}" class="${cid === t.cat ? 'on' : ''}"><span class="dot" style="background:${col}"></span>${n}</button>`).join('')}</div>
+    ${t.amt > 0 && K.prof.maaser ? `<label style="display:flex;gap:8px;align-items:center;margin-top:12px;font-size:15px"><input type="checkbox" id="etMi" ${isMaaserIncome(t) ? 'checked' : ''}> לחשב ממנה מעשר</label>` : ''}
     ${t.amt < 0 ? `<div class="card" style="box-shadow:none;border:1.5px solid #f0dfb5;background:#fffaf0;margin-top:12px;padding:10px">
       <label style="display:flex;gap:8px;align-items:center;font-size:15px"><input type="checkbox" id="etMs" ${isMaaser(t) ? 'checked' : ''}> להחשיב למעשרות</label>
       ${same > 1 ? `<label style="display:flex;gap:8px;align-items:center;margin-top:6px;font-size:14px;color:#6a7a8c"><input type="checkbox" id="etMsAll" checked> לכל התנועות של "${esc(mk)}" (גם בעתיד)</label>` : ''}
@@ -1709,6 +1787,7 @@ function editTx(id){
       else { t.cat = c; t.mt = now; }
       save(); closeModal(); renderAll(); toast('עודכן' + (all ? ' – המערכת תזכור' : ''));
     });
+    const mi = ov.querySelector('#etMi'); if (mi) mi.onchange = () => { t.maaserInc = mi.checked; t.mt = Date.now(); save(); renderAll(); toast(mi.checked ? 'יחושב ממנה מעשר' : 'לא יחושב ממנה מעשר'); };
     const ms = ov.querySelector('#etMs'); if (ms) ms.onchange = () => {
       const all = ov.querySelector('#etMsAll') ? ov.querySelector('#etMsAll').checked : true, now = Date.now();
       if (all){ K.maaserRules = K.maaserRules || {}; K.maaserRules[mk] = {on: ms.checked, mt: now}; K.tx.forEach(x => { if (mkey(x.desc) === mk){ delete x.maaser; x.mt = now; } }); }
