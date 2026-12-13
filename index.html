@@ -157,7 +157,7 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '1.4';
+const VERSION = '1.5';
 const WHATSNEW = [
   'קריאת צילומי מסך מאפליקציות הבנק ומקס/כאל – כמה צילומים יחד, בלי כפילויות',
   'הלוואות ומשכנתא: מעלים מסמך או לוח סילוקין – והמערכת שואבת יתרה, תשלום חודשי, ריבית ומסלולים',
@@ -246,7 +246,18 @@ function save(noSync){
   if (!noSync && K.sync && K.sync.code){ K.sync.dirty = true; try { localStorage.setItem(LS, JSON.stringify(K)); } catch(_) {} clearTimeout(saveT); saveT = setTimeout(() => syncNow(), 2500); }
 }
 function salState(){ try { return JSON.parse(localStorage.getItem(SAL_LS)) || null; } catch(_) { return null; } }
-function aiKey(){ if (K.settings.aiKey) return K.settings.aiKey; const s = salState(); return (s && s.settings && s.settings.aiKey) || ''; }
+// המפתח שכבר שמור באפליקציות האחרות בטלפון הזה (סל חכם / העוגות של החיים) – נשאר רק בטלפון
+let siblingKey = '';
+function aiKey(){ if (K.settings.aiKey) return K.settings.aiKey; const s = salState(); return (s && s.settings && s.settings.aiKey) || siblingKey || ''; }
+function loadSiblingKey(){
+  try { const r = JSON.parse(localStorage.getItem('rc_settings') || 'null'); if (r && r.gkey) siblingKey = r.gkey; } catch(_) {}
+  try {
+    const req = indexedDB.open('recipesApp', 1);
+    req.onupgradeneeded = e => e.target.transaction.abort(); // לא יוצרים מסד אם אין
+    req.onsuccess = () => { const db = req.result; try { const g = db.transaction('kv').objectStore('kv').get('settings'); g.onsuccess = () => { if (g.result && g.result.gkey){ siblingKey = g.result.gkey; if (curView === 'set') renderSet(); } db.close(); }; } catch(_) { db.close(); } };
+    req.onerror = () => {};
+  } catch(_) {}
+}
 
 /* ---------- עזרים ---------- */
 function toast(t){ const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('on'), 2600); }
@@ -1202,7 +1213,7 @@ function renderSet(){
         <div style="display:flex;gap:6px;margin-top:8px"><input class="in" id="syCode" placeholder="קוד החשבון מסל חכם" style="direction:ltr;letter-spacing:2px;text-align:center"><button class="btn" id="syJoin">חיבור</button></div>`}
     </div>
     <div class="card"><h3>קריאת PDF וצילומים</h3>
-      <label class="f">מפתח Gemini ${!K.settings.aiKey && aiKey() ? '<span class="pill">נלקח מסל חכם</span>' : ''}</label><input class="in" id="sKey" type="password" autocomplete="off" style="direction:ltr" placeholder="${aiKey() ? '••••••••' : 'מדביקים כאן את המפתח'}" value="${esc(K.settings.aiKey)}">
+      <label class="f">מפתח Gemini ${!K.settings.aiKey && aiKey() ? '<span class="pill">נלקח מאפליקציה אחרת בטלפון</span>' : ''}</label><input class="in" id="sKey" type="password" autocomplete="off" style="direction:ltr" placeholder="${aiKey() ? '••••••••' : 'מדביקים כאן את המפתח'}" value="${esc(K.settings.aiKey)}">
       <small style="color:#6a7a8c;display:block;margin-top:6px;line-height:1.5">נחוץ רק לקבצי PDF. קבצי אקסל נקראים בלי מפתח ובלי אינטרנט.</small>
     </div>
     <div class="card"><h3>ייבואים שבוצעו</h3>
@@ -1359,6 +1370,7 @@ function whatsNew(){
   modal(`<div class="sb"><h3>מה חדש בגרסה ${VERSION}</h3><ul style="line-height:1.7;padding-right:20px">${WHATSNEW.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div><div class="sf"><div class="btns"><button class="btn p" data-close>מעולה</button></div></div>`);
 }
 load();
+loadSiblingKey();
 (() => {
   // חיבור אוטומטי לחשבון המשותף של סל חכם (כשהשניים באותו טלפון ודפדפן)
   const sal = salState();
