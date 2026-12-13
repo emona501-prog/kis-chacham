@@ -159,7 +159,7 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '3.0';
+const VERSION = '3.1';
 const WHATSNEW = [
   'חשבון מעשרות מצטבר: כל הכנסה מוסיפה מיד את המעשר, כל צדקה מורידה – וסגירה חודשית ב־10 לחודש',
   'הכנסה במזומן בלחיצה – והמעשר עליה מחושב מיד',
@@ -1090,10 +1090,12 @@ function isMaaser(t){
 function gemYear(n){ n = n % 1000; const L = [[400,'ת'],[300,'ש'],[200,'ר'],[100,'ק'],[90,'צ'],[80,'פ'],[70,'ע'],[60,'ס'],[50,'נ'],[40,'מ'],[30,'ל'],[20,'כ'],[10,'י'],[9,'ט'],[8,'ח'],[7,'ז'],[6,'ו'],[5,'ה'],[4,'ד'],[3,'ג'],[2,'ב'],[1,'א']]; let s = ''; for (const [v, c] of L) while (n >= v){ if (n === 15){ s += 'טו'; n = 0; break; } if (n === 16){ s += 'טז'; n = 0; break; } s += c; n -= v; } return s.length > 1 ? s.slice(0, -1) + '״' + s.slice(-1) : s + '׳'; }
 function hebMonth(d){ try { const parts = new Intl.DateTimeFormat('he-u-ca-hebrew', {month: 'long', year: 'numeric'}).formatToParts(new Date(d + 'T12:00:00')); const m = (parts.find(p => p.type === 'month') || {}).value || '', y = +((parts.find(p => p.type === 'year') || {}).value || 0); return m + ' ' + (y ? gemYear(y) : ''); } catch(_) { return d.slice(0, 7); } }
 function payHow(t){ if (t.src === 'other') return 'מזומן'; if (t.src === 'bank') return /ביט|bit|פייבוקס|paybox/i.test(t.desc + ' ' + (t.note || '')) ? 'ביט/פייבוקס' : 'בנק'; return 'אשראי'; }
+// הצדקה מסוכמת לפי אותה תקופה של חשבון המעשרות (מה־11 עד ה־10), עם שם החודש העברי
+function periodHebLabel(P){ const a = hebMonth(P.s).split(' ')[0], b = hebMonth(P.e).split(' ')[0]; return P.label + ' · ' + (a === b ? a : a + '–' + b); }
 function tzedakaByHebMonth(){
   const by = {};
-  for (const t of K.tx) if (t.amt < 0 && t.cat === 'charity'){ const m = hebMonth(t.d); (by[m] = by[m] || {m, first: t.d, sum: 0, how: {}, n: 0}); const b = by[m]; b.sum -= t.amt; b.n++; b.how[payHow(t)] = (b.how[payHow(t)] || 0) - t.amt; if (t.d < b.first) b.first = t.d; }
-  return Object.values(by).sort((a, b) => a.first < b.first ? 1 : -1);
+  for (const t of K.tx) if (t.amt < 0 && t.cat === 'charity'){ const P = maaserPeriod(t.d), k = P.key; (by[k] = by[k] || {m: periodHebLabel(P), key: k, first: t.d, sum: 0, how: {}, n: 0}); const b = by[k]; b.sum -= t.amt; b.n++; b.how[payHow(t)] = (b.how[payHow(t)] || 0) - t.amt; if (t.d < b.first) b.first = t.d; }
+  return Object.values(by).sort((a, b) => a.key < b.key ? 1 : -1);
 }
 function maaserFor(fromD, toD){
   let inc = 0, given = 0;
@@ -1112,10 +1114,10 @@ function hebMonthRange(){
 function tzedakaHomeHtml(){
   const has = K.tx.some(t => t.cat === 'charity') || K.prof.maaser;
   if (!has) return '';
-  const r = hebMonthRange(), cur = tzedakaByHebMonth().find(x => x.m === r.label) || {sum: 0, how: {}};
+  const P0 = maaserPeriod(ymd(new Date())), r = {label: periodHebLabel(P0)}, cur = tzedakaByHebMonth().find(x => x.key === P0.key) || {sum: 0, how: {}};
   const cr = cycleRange(nowKey()), ms = K.prof.maaser ? maaserFor(ymd(cr.s), ymd(cr.e)) : null;
   return `<div class="card"><h3>כיס הצדקה <span class="r">${esc(r.label)}</span></h3>
-    <div style="display:flex;align-items:baseline;gap:8px"><b style="font-size:26px;color:#a8740a;direction:ltr">${money(cur.sum)}</b><small style="color:#6a7a8c">ניתנו החודש</small></div>
+    <div style="display:flex;align-items:baseline;gap:8px"><b style="font-size:26px;color:#a8740a;direction:ltr">${money(cur.sum)}</b><small style="color:#6a7a8c">ניתנו בתקופה</small></div>
     ${Object.keys(cur.how).length ? `<div style="margin-top:4px">${Object.entries(cur.how).map(([h, v]) => `<span class="pill" style="margin:2px">${h}: ${money(v)}</span>`).join('')}</div>` : ''}
 
     <div class="btns" style="margin-top:10px"><button class="btn" id="tzAdd" style="background:#fbf3df;color:#8a5a00">+ נתתי צדקה</button><button class="btn" id="tzHist">סיכום חודשים</button></div>
@@ -1143,7 +1145,7 @@ function tzedakaAdd(){
 }
 function tzedakaHistory(){
   const list = tzedakaByHebMonth();
-  modal(`<div class="sb"><h3>צדקה לפי חודשים עבריים</h3>
+  modal(`<div class="sb"><h3>צדקה לפי חודשים</h3>
     ${list.length ? list.map(x => `<div class="row"><div class="tx2"><b>${esc(x.m)}</b><small>${Object.entries(x.how).map(([h, v]) => h + ' ' + money(v)).join(' · ')} · ${x.n} פעמים</small></div><b style="direction:ltr;color:#a8740a">${money(x.sum)}</b></div>`).join('') : '<div class="empty">עוד אין צדקה רשומה</div>'}
     </div><div class="sf"><div class="btns"><button class="btn" data-close>סגירה</button></div></div>`);
 }
@@ -1200,7 +1202,7 @@ function maaserHomeHtml(){
   const owe = L.balance;
   return `<div class="card" style="border:1.5px solid #f0dfb5"><h3>חשבון ה${L.pct === .2 ? 'חומש' : 'מעשרות'} <span class="r">נסגר ב־${cur.e.slice(8).replace(/^0/, '')}/${+cur.e.slice(5, 7)}</span></h3>
     <div style="display:flex;align-items:baseline;gap:8px"><b style="font-size:26px;direction:ltr;color:${owe > 0.5 ? '#a8740a' : '#1e8a5a'}">${money(Math.abs(owe))}</b><small style="color:#6a7a8c">${owe > 0.5 ? 'נשאר להפריש' : owe < -0.5 ? 'הפרשת יותר – זכות לחודש הבא' : 'הכול הופרש'}</small></div>
-    <div style="font-size:13.5px;color:#4a5a6c;margin-top:6px;line-height:1.6">בתקופה ${cur.label}: נכנסו ${money(P.inc)} · מעשר עליהן ${money(P.due)} · הופרשו ${money(P.gave)}</div>
+    <div style="font-size:13.5px;color:#4a5a6c;margin-top:6px;line-height:1.6">בתקופה ${periodHebLabel(cur)}: נכנסו ${money(P.inc)} · מעשר עליהן ${money(P.due)} · הופרשו ${money(P.gave)}</div>
     <div class="btns" style="margin-top:10px"><button class="btn" id="msInc" style="background:#eef7f1;color:#1e8a5a">+ הכנסה במזומן</button><button class="btn" id="msLed">פירוט</button></div>
   </div>`;
 }
@@ -1208,7 +1210,7 @@ function maaserLedgerModal(){
   const L = maaserLedger();
   modal(`<div class="sb"><h3>פירוט חשבון ה${L.pct === .2 ? 'חומש' : 'מעשרות'}</h3>
     <p style="margin-top:0;font-size:14px;color:#4a5a6c">כל הכנסה מוסיפה ${Math.round(L.pct * 100)}% לחוב, וכל צדקה/הוצאה שסומנה למעשרות מורידה. מחושב מ־${fmtD(maaserStart())}.</p>
-    ${L.periods.slice(0, 6).map(p => `<div class="card" style="box-shadow:none;border:1.5px solid #e3e9f0;padding:10px"><b>${p.label}</b>
+    ${L.periods.slice(0, 6).map(p => `<div class="card" style="box-shadow:none;border:1.5px solid #e3e9f0;padding:10px"><b>${periodHebLabel(p)}</b>
       <div class="kv"><span>הכנסות</span><span>${money(p.inc)}</span></div><div class="kv"><span>מעשר עליהן</span><span>${money(p.due)}</span></div><div class="kv"><span>הופרש</span><span class="pos">${money(p.gave)}</span></div>
       <div class="kv" style="border-top:1px solid #eef2f6"><span>יתרה בסוף התקופה</span><span style="color:${p.end > 0.5 ? '#a8740a' : '#1e8a5a'}">${p.end > 0.5 ? 'להפריש ' + money(p.end) : p.end < -0.5 ? 'זכות ' + money(-p.end) : 'מאוזן'}</span></div></div>`).join('') || '<div class="empty">עוד אין הכנסות מאז תחילת החישוב</div>'}
     <label class="f">תנועות אחרונות</label>
@@ -1869,7 +1871,7 @@ function renderIns(){
       <table class="mt"><tr><th>קטגוריה</th><th>סה"כ</th><th>לחודש</th><th>%</th></tr>
       ${catList.map(([c, v]) => `<tr data-cat="${c}" style="cursor:pointer"><td><span class="dot" style="background:${CATMAP[c].color}"></span> ${CATMAP[c].name}</td><td>${money(v)}</td><td>${money(catAvg[c] || v / months.length)}</td><td>${Math.round(v / Math.max(1, totSp) * 100)}%</td></tr>`).join('')}</table>
     </div>
-    ${(() => { const tz = tzedakaByHebMonth().slice(0, 6); return tz.length ? `<div class="card"><h3>צדקה לפי חודשים עבריים</h3>${tz.map(x => `<div class="row"><div class="tx2">${esc(x.m)}<small>${Object.entries(x.how).map(([h, v]) => h + ' ' + money(v)).join(' · ')}</small></div><b style="direction:ltr;color:#a8740a">${money(x.sum)}</b></div>`).join('')}</div>` : ''; })()}
+    ${(() => { const tz = tzedakaByHebMonth().slice(0, 6); return tz.length ? `<div class="card"><h3>צדקה לפי חודשים</h3>${tz.map(x => `<div class="row"><div class="tx2">${esc(x.m)}<small>${Object.entries(x.how).map(([h, v]) => h + ' ' + money(v)).join(' · ')}</small></div><b style="direction:ltr;color:#a8740a">${money(x.sum)}</b></div>`).join('')}</div>` : ''; })()}
     <div class="card"><h3>לפי חודש</h3>
       ${stats.map(s => `<div style="margin:8px 0"><div style="display:flex;justify-content:space-between;font-size:14px"><b>${cycleRange(s.key).label}${s.hasBank ? '' : ' <span class="pill">בלי דף בנק – קבועות לפי השאלון</span>'}</b><span class="${s.net < 0 ? 'neg' : 'pos'}" style="direction:ltr;font-weight:700">${money(s.net, true)}</span></div>
         <div style="display:flex;gap:4px;align-items:center;margin-top:4px"><span style="width:48px;font-size:12px;color:#6a7a8c">הכנסות</span><div style="flex:1;height:9px;background:#eef2f6;border-radius:5px"><i style="display:block;height:100%;width:${s.inc / maxBar * 100}%;background:#1e8a5a;border-radius:5px"></i></div><span style="width:72px;font-size:12.5px;text-align:left;direction:ltr">${money(s.inc)}</span></div>
