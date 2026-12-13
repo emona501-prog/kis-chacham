@@ -161,7 +161,7 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '4.0';
+const VERSION = '4.1';
 const WHATSNEW = [
   'בשאלון: אפשר להוסיף כל הוצאה קבועה נוספת – עם שם, סכום וקטגוריה',
   'חץ חזרה בכל מסך – צעד אחד אחורה בדיוק למקום שהייתם בו (גם בכפתור החזרה של הטלפון)',
@@ -767,7 +767,7 @@ function reviewImport(res, frame, balInfo){
       for (const f of all) if (!f.pend){ const old = K.tx.find(t => t.pend && sameCard(t, f)); if (old){ K.tx = K.tx.filter(t => t !== old); K.tomb[old.id] = Date.now(); if (old.cat !== categorize(old.desc, old.amt, '', old.src)) f.cat = old.cat; } }
       const repl = replaceManual(all);
       K.tx = K.tx.concat(all); refreshVarFixed();
-      if (all.length) K.imports.push({id: impId, date: ymd(new Date()), files: groups.map(g => g.t.file).join(', '), n: all.length, src: [...new Set(groups.map(g => g.t.src))].join(',')});
+      if (all.length) K.imports.push({id: impId, date: ymd(new Date()), files: [...new Set(groups.map(g => g.t.file))].join(', '), n: all.length, src: [...new Set(groups.map(g => g.t.src))].join(',')});
       let A = K.acct;
       if (hasBank){
         const sel = ov.querySelector('#riAcct').value, det = ov.querySelector('#riDet').value;
@@ -2126,7 +2126,12 @@ function renderSet(){
       <small style="color:#6a7a8c;display:block;margin-top:6px;line-height:1.5">נחוץ רק לקבצי PDF. קבצי אקסל נקראים בלי מפתח ובלי אינטרנט.</small>
     </div>
     <div class="card"><h3>ייבואים שבוצעו</h3>
-      ${K.imports.length ? K.imports.slice().reverse().map(i => `<div class="row"><div class="tx2">${esc(i.files)}<small>${fmtD(i.date)} · ${i.n} תנועות</small></div><button class="link r" data-delimp="${i.id}">מחיקה</button></div>`).join('') : '<div class="empty" style="padding:8px">עוד לא יובאו קבצים</div>'}
+      <small style="color:#6a7a8c;display:block;margin:-4px 0 6px">כל שורה היא פעם אחת שבה טענתם קבצים. תנועה שכבר קיימת לא נכנסת פעמיים, גם אם טוענים את אותו קובץ שוב.</small>
+      ${K.imports.length ? K.imports.slice().reverse().map(i => { const txs = K.tx.filter(t => t.imp === i.id), g = {};
+        for (const t of txs){ const k = t.src === 'bank' ? (K.acct.bank || 'בנק') : (SRC_NAME[t.src] || 'כרטיס') + (t.card4 ? ' ' + t.card4 : ''); (g[k] = g[k] || []).push(t.d); }
+        const parts = Object.entries(g).map(([k, ds]) => { ds.sort(); return `<div style="font-size:14.5px;margin-top:3px"><b>${esc(k)}</b> – ${ds.length} תנועות <span style="color:#8a97a6">(${fmtD(ds[0])}–${fmtD(ds[ds.length - 1])})</span></div>`; }).join('');
+        const nf = [...new Set(String(i.files || '').split(', ').filter(Boolean))].length;
+        return `<div class="row" style="align-items:flex-start"><div class="tx2">${parts || esc(i.files)}<small>${fmtD(i.date)} · ${nf} קבצים · ${txs.length} תנועות</small></div><button class="link r" data-delimp="${i.id}">מחיקה</button></div>`; }).join('') : '<div class="empty" style="padding:8px">עוד לא יובאו קבצים</div>'}
     </div>
     <div class="card"><h3>נתונים</h3>
       <div class="row"><div class="tx2">גיבוי מלא<small>קובץ אחד עם כל הנתונים (בלי מפתח Gemini) – לשמירה, או לשליחה ל־Claude לבדיקה ותיקון</small></div><button class="link" id="sBak">גיבוי</button></div>
@@ -2145,7 +2150,7 @@ function renderSet(){
   el.querySelectorAll('[data-fx]').forEach(r => r.onclick = () => editFixed(r.dataset.fx));
   el.querySelectorAll('[data-delimp]').forEach(b => b.onclick = () => {
     const id = b.dataset.delimp; const n = K.tx.filter(t => t.imp === id).length;
-    if (!confirm(`למחוק את הייבוא הזה (${n} תנועות)?`)) return;
+    if (!confirm(`מחיקת הייבוא הזה תמחק ${n} תנועות מהאפליקציה (הקבצים עצמם לא נמחקים). להמשיך?`)) return;
     const now = Date.now(); K.tx.filter(t => t.imp === id).forEach(t => K.tomb[t.id] = now);
     K.tx = K.tx.filter(t => t.imp !== id); K.imports = K.imports.filter(i => i.id !== id); save(); renderAll(); toast('נמחק');
   });
