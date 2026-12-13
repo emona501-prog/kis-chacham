@@ -161,8 +161,10 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '4.6';
+const VERSION = '4.8';
 const WHATSNEW = [
+  'המשכנתא וההלוואות נספרות לפי מה שיורד מהבנק בפועל בכל חודש',
+  'הכנסה במזומן שלא נכנסת לבנק – כמה הולך לחיסכון וכמה לקניות, בלי לבלבל את החשבון בבנק',
   'בפירוט ההכנסות: לוחצים על הכנסה קבועה ומקשרים אותה למה שנכנס בבנק (למשל משכורת ← המועצה הדתית), או מתקנים סכום',
   'מסך הבית מחשב גם לפי הבנק: יתרה, מסגרת, חיובי אשראי שעוד ירדו והכנסות שעוד ייכנסו – ומראה כמה באמת אפשר להוציא',
   'בשאלון: אפשר להוסיף כל הוצאה קבועה נוספת – עם שם, סכום וקטגוריה',
@@ -1436,10 +1438,10 @@ function monthStats(key){
 function monthsWithData(){ return [...new Set(K.tx.map(t => cycleOf(t.d)))].sort(); }
 function fixedTotals(){
   const ls = K.loans || [], hasM = ls.some(l => l.kind === 'mortgage'), hasL = ls.some(l => l.kind !== 'mortgage');
-  let inc = 0, out = 0;
-  for (const f of K.fixed){ if (f.type === 'in') inc += +f.amount || 0; else if (!(f.wz === 'mort' && hasM) && !(f.wz === 'loan' && hasL) && !(f.wz === 'car' && ls.some(l => l.kind === 'car'))) out += +f.amount || 0; }
+  let inc = 0, out = 0, cashInc = 0, cashOut = 0;
+  for (const f of K.fixed){ if (f.cash){ if (f.type === 'in') cashInc += +f.amount || 0; else cashOut += +f.amount || 0; } if (f.type === 'in') inc += +f.amount || 0; else if (!(f.wz === 'mort' && hasM) && !(f.wz === 'loan' && hasL) && !(f.wz === 'car' && ls.some(l => l.kind === 'car'))) out += +f.amount || 0; }
   for (const l of ls) out += myMonthly(l);
-  return {inc, out};
+  return {inc, out, cashInc, cashOut};
 }
 function installments(){
   // עסקאות בתשלומים שעוד לא נגמרו – לפי העסקה האחרונה של כל רכישה
@@ -1490,6 +1492,35 @@ const ICON = {
   prev: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>',
   next: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>'
 };
+// הכנסה במזומן: נכנסת ביד, חלק לחיסכון והשאר לקניות במזומן – לא נוגעת בחשבון הבנק
+function cashSetup(){
+  const get = id => K.fixed.find(f => f.id === id);
+  const ci = get('cash_in') || {}, cs = get('cash_save') || {}, cp = get('cash_shop') || {};
+  modal(`<div class="sb"><h3>הכנסה במזומן</h3><p style="font-size:14.5px;line-height:1.6;margin-top:0">כסף שמגיע ביד ולא נכנס לחשבון. כך המערכת מבינה את כל התמונה – בלי לבלבל את החשבון בבנק.</p>
+    <label class="f">כמה מזומן מגיע כל חודש?</label><input class="in" id="csA" inputmode="decimal" style="direction:ltr" value="${ci.amount || ''}" placeholder="₪">
+    <label class="f">באיזה יום בחודש?</label><input class="in" id="csD" inputmode="numeric" style="direction:ltr" value="${ci.day || 20}">
+    <label class="f">כמה מזה הולך לחיסכון?</label><input class="in" id="csS" inputmode="decimal" style="direction:ltr" value="${cs.amount ?? 1000}">
+    <label class="f">איפה החיסכון?</label><input class="in" id="csW" value="${esc(cs.where || 'בנק הפועלים')}">
+    <div class="kv" style="margin-top:12px"><span>נשאר לקניות לבית במזומן</span><b id="csR">—</b></div>
+    <small style="color:#6a7a8c;display:block;margin-top:6px;line-height:1.5">מה שנשאר נחשב כהוצאה על "סופר ומכולת" במזומן. קניות שעשיתם בכרטיס כשנגמר המזומן – כבר מופיעות מהכרטיס.</small>
+    ${ci.id ? '<button class="link" id="csDel" style="color:#c0392b;margin-top:12px">ביטול ההכנסה במזומן</button>' : ''}</div>
+    <div class="sf"><div class="btns"><button class="btn" data-close>ביטול</button><button class="btn p" id="csGo" style="flex:2">שמירה</button></div></div>`, ov => {
+    const calc = () => { const r = (parseNum(ov.querySelector('#csA').value) || 0) - (parseNum(ov.querySelector('#csS').value) || 0); ov.querySelector('#csR').textContent = money(Math.max(0, r)); };
+    ov.querySelectorAll('#csA,#csS').forEach(i => i.oninput = calc); calc();
+    const del = () => { const now = Date.now(); for (const id of ['cash_in','cash_save','cash_shop']) if (get(id)){ K.fixed = K.fixed.filter(f => f.id !== id); K.tomb['f:' + id] = now; } };
+    const d = ov.querySelector('#csDel'); if (d) d.onclick = () => { del(); save(); closeModal(); renderAll(); toast('בוטל'); };
+    ov.querySelector('#csGo').onclick = () => {
+      const a = Math.abs(parseNum(ov.querySelector('#csA').value) || 0), sv = Math.min(a, Math.abs(parseNum(ov.querySelector('#csS').value) || 0)), day = Math.max(1, Math.min(31, parseInt(ov.querySelector('#csD').value) || 20)), where = ov.querySelector('#csW').value.trim();
+      if (!a) return toast('צריך סכום');
+      del(); const now = Date.now();
+      K.fixed.push({id: 'cash_in', type: 'in', cash: true, name: 'הכנסה במזומן', amount: a, day, mt: now});
+      if (sv) K.fixed.push({id: 'cash_save', type: 'out', cash: true, name: 'חיסכון מהמזומן' + (where ? ' – ' + where : ''), where, amount: sv, day, cat: 'save', match: '', mt: now});
+      if (a - sv > 0) K.fixed.push({id: 'cash_shop', type: 'out', cash: true, name: 'קניות לבית במזומן', amount: a - sv, day, cat: 'super', match: '', mt: now});
+      for (const id of ['cash_in','cash_save','cash_shop']) delete K.tomb['f:' + id];
+      save(); closeModal(); renderAll(); toast('נשמר');
+    };
+  });
+}
 // קישור הכנסה קבועה להכנסה שנכנסת בבנק (למשל "משכורת בן/בת הזוג" = "המועצה הדתית")
 function linkIncome(id, key){
   const f = K.fixed.find(x => x.id === id); if (!f) return;
@@ -1530,25 +1561,43 @@ function statDetail(kind, key){
     body += `<div class="kv" style="font-weight:700"><span>סה"כ נכנס</span><span class="pos">${money(st.inc)}</span></div>`;
     const exp = K.fixed.filter(f => f.type === 'in');
     if (exp.length){
-      body += '<h4 style="margin:14px 0 2px">הכנסות קבועות שהוגדרו</h4><small style="color:#6a7a8c;display:block;margin-bottom:4px">לוחצים על הכנסה כדי לקשר אותה למה שנכנס בבנק, או לתקן את הסכום</small>' + exp.map(f => { const inn = f.match && got.some(t => fmatch(t.desc, f.match)); return line(f.name, +f.amount, (inn ? 'נכנסה החודש' : (b.isNow ? 'עוד לא נכנסה' : 'לא זוהתה')) + (f.day ? ` · בערך ב־${f.day}` : ''), `data-fin="${f.id}"`); }).join('');
+      body += '<h4 style="margin:14px 0 2px">הכנסות קבועות שהוגדרו</h4><small style="color:#6a7a8c;display:block;margin-bottom:4px">לוחצים על הכנסה כדי לקשר אותה למה שנכנס בבנק, או לתקן את הסכום</small>' + exp.map(f => { const inn = f.match && got.some(t => fmatch(t.desc, f.match)); return line(f.name, +f.amount, (f.cash ? 'במזומן – לא עובר בבנק' : inn ? 'נכנסה החודש' : (b.isNow ? 'עוד לא נכנסה' : 'לא זוהתה')) + (f.day ? ` · בערך ב־${f.day}` : ''), f.cash ? 'data-cashset="1"' : `data-fin="${f.id}"`); }).join('');
       body += `<div class="kv"><span>סה"כ צפוי לפי הקבועות</span><span>${money(b.fx.inc)}</span></div>`;
     }
+    if (!K.fixed.some(f => f.cash && f.type === 'in')) body += `<button class="btn" data-cashset="1" style="width:100%;margin-top:12px">+ הכנסה במזומן (שלא נכנסת לבנק)</button>`;
     if (b.incCapped) body += `<div class="tip" style="background:#fff6e5;border-color:#f0c36d;margin-top:10px">ההכנסות הקבועות שהוגדרו (${money(b.fx.inc)}) גבוהות ממה שנכנס בפועל בממוצע ב־${b.ih.months} החודשים האחרונים (${money(b.ih.avg)}, בלי העברות וביט) – לכן החישוב לפי ${money(b.ih.avg)}. כדאי לתקן כאן את הסכומים או למחוק הכנסה שלא באמת נכנסת כל חודש.</div>`;
     else if (b.fx.inc > st.inc) body += `<small style="color:#6a7a8c;display:block;margin-top:8px">התכנון לפי ${money(b.income)} – מה שאמור להיכנס עד סוף החודש.</small>`;
   } else {
     title = 'קבועות שעוד ירדו החודש';
-    const left = K.fixed.filter(f => f.type === 'out' && !txs.some(t => t.amt < 0 && fmatch(t.desc, f.match)));
-    body = left.map(f => line(f.name, +f.amount, `${CATMAP[f.cat] ? CATMAP[f.cat].name : ''}${f.var ? ' · משתנה (ממוצע)' : ''}${f.day ? ' · בערך ב־' + f.day : ''}`)).join('') || '<p style="color:#8a97a6">כל הקבועות כבר ירדו החודש</p>';
+    const left = K.fixed.filter(f => f.type === 'out' && !['mort','loan','car'].includes(f.wz) && (f.cash || !txs.some(t => t.amt < 0 && fmatch(t.desc, f.match))));
+    const lp = leftPicture(key);
+    body = (lp.loanLeft ? line('משכנתא והלוואות', lp.loanLeft, 'לפי מה שיורד מהבנק כל חודש') : '') + left.map(f => line(f.name, +f.amount, `${CATMAP[f.cat] ? CATMAP[f.cat].name : ''}${f.cash ? ' · במזומן' : ''}${f.var ? ' · משתנה (ממוצע)' : ''}${f.day ? ' · בערך ב־' + f.day : ''}`)).join('') || '<p style="color:#8a97a6">כל הקבועות כבר ירדו החודש</p>';
     body += `<div class="kv" style="font-weight:700"><span>סה"כ</span><span>${money(b.fixedLeft)}</span></div>`;
   }
   modal(`<div class="sb"><h3>${title}</h3>${body}</div><div class="sf"><div class="btns">${kind !== 'fix' ? `<button class="btn" id="sdAll">לכל התנועות</button>` : ''}<button class="btn p" data-close>סגירה</button></div></div>`, ov => {
     ov.querySelectorAll('[data-dc]').forEach(d => d.onclick = () => { closeModal(); txFilter = {cat: d.dataset.dc, key, q: '', src: ''}; show('tx'); });
     ov.querySelectorAll('[data-dt]').forEach(d => d.onclick = () => { closeModal(); editTx(d.dataset.dt); });
     ov.querySelectorAll('[data-fin]').forEach(d => d.onclick = () => { closeModal(true); linkIncome(d.dataset.fin, key); });
+    ov.querySelectorAll('[data-cashset]').forEach(d => d.onclick = () => { closeModal(true); cashSetup(); });
     const a = ov.querySelector('#sdAll'); if (a) a.onclick = () => { closeModal(); txFilter = {cat: '', key, q: '', src: ''}; show('tx'); };
   });
 }
 // התמונה בבנק: כמה מקום יש עד המסגרת בסוף החודש – אחרי חיובי אשראי שעוד ירדו, הכנסות וקבועות שעוד יבואו
+// מה עוד יירד החודש: קבועות שלא ירדו (עם/בלי מזומן) + משכנתא והלוואות לפי מה שיורד בפועל
+function leftPicture(key){
+  const cyc = K.tx.filter(t => cycleOf(t.d) === key && t.amt < 0);
+  const ls = K.loans || [], hasLoans = ls.length > 0;
+  const open = K.fixed.filter(f => f.type === 'out' && !['mort','loan','car'].includes(f.wz) && (f.cash || !cyc.some(t => fmatch(t.desc, f.match))));
+  const nonLoanBank = open.filter(f => !f.cash).reduce((a, f) => a + (+f.amount || 0), 0), nonLoanAll = open.reduce((a, f) => a + (+f.amount || 0), 0);
+  // הלוואות ומשכנתא: הגבוה מבין מה שהוגדר לבין מה שיורד מהבנק בממוצע (כל התשלום יוצא מהחשבון, גם אם שותף מחזיר חלק)
+  const defined = hasLoans ? ls.reduce((a, l) => a + (+l.monthly || myMonthly(l)), 0) : K.fixed.filter(f => f.type === 'out' && ['mort','loan','car'].includes(f.wz)).reduce((a, f) => a + (+f.amount || 0), 0);
+  const prev = [...new Set(K.tx.filter(t => t.src === 'bank').map(t => cycleOf(t.d)))].filter(k => k < key).sort().slice(-3);
+  const fullPrev = prev.filter(k => K.tx.some(t => t.src === 'bank' && cycleOf(t.d) === k && dayDiff(t.d, ymd(cycleRange(k).s)) <= 5) && K.tx.some(t => t.src === 'bank' && cycleOf(t.d) === k && dayDiff(ymd(cycleRange(k).e), t.d) <= 5));
+  const bankLoan = fullPrev.length ? fullPrev.map(k => -K.tx.filter(t => t.src === 'bank' && t.cat === 'loan' && t.amt < 0 && cycleOf(t.d) === k).reduce((a, t) => a + t.amt, 0)).reduce((a, b) => a + b, 0) / fullPrev.length : 0;
+  const loanPaid = -cyc.filter(t => t.cat === 'loan').reduce((a, t) => a + t.amt, 0);
+  const loanLeft = Math.max(0, Math.max(defined, bankLoan) - loanPaid);
+  return {nonLoanBank, nonLoanAll, loanLeft, all: nonLoanAll + loanLeft};
+}
 function cashOutlook(key){
   const accts = allAccts().filter(a => a.balance != null && a.balDate);
   if (!accts.length || key !== nowKey()) return null;
@@ -1565,13 +1614,14 @@ function cashOutlook(key){
   }
   const txs = K.tx.filter(t => cycleOf(t.d) === key && t.amt > 0);
   const gotIt = f => txs.some(t => fmatch(t.desc, f.match || mkey(f.name).split(' ')[0]));
-  const incList = K.fixed.filter(f => f.type === 'in' && !gotIt(f));
-  const bf = budgetFor(key), stInc = bf.st.inc;
+  const incList = K.fixed.filter(f => f.type === 'in' && !f.cash && !gotIt(f));
+  const bf = budgetFor(key), stInc = bf.st.inc + bf.fx.cashInc;
   // לא יותר ממה שחסר עד ההכנסה הצפויה של החודש (כדי לא לספור פעמיים הכנסה שכבר נכנסה בשם אחר)
   const incToCome = Math.max(0, Math.min(incList.reduce((s, f) => s + (+f.amount || 0), 0), bf.expInc - stInc));
-  const fixLeft = bf.fixedLeft;
+  const lp = leftPicture(key), nonLoan = lp.nonLoanBank, loanLeft = lp.loanLeft;
+  const fixLeft = nonLoan + loanLeft;
   const end = bal + frame + manualBank + cards + incToCome - fixLeft;
-  return {bal, frame, balDate, cards, manualBank, incToCome, incList, fixLeft, now: bal + frame + manualBank + cards, end};
+  return {bal, frame, balDate, cards, manualBank, incToCome, incList, fixLeft, nonLoan, loanLeft, now: bal + frame + manualBank + cards, end};
 }
 // ממוצע ההכנסות שנכנסו בפועל ב־3 החודשים המלאים האחרונים (בלי העברות/ביט חד־פעמיים)
 function incHistory(key){
@@ -1587,13 +1637,15 @@ function budgetFor(key){
   const isNow = key === nowKey();
   const ih = incHistory(key);
   // אם ההכנסות הקבועות שהוגדרו גבוהות ממה שנכנס בפועל בחודשים האחרונים – מתכננים לפי מה שנכנס בפועל
-  const expInc = ih && fx.inc > ih.avg * 1.08 ? ih.avg : fx.inc, incCapped = expInc < fx.inc;
+  // הכנסה במזומן לא עוברת בבנק – משווים לבנק רק את מה שאמור להיכנס לחשבון
+  const bankInc = fx.inc - fx.cashInc, incCapped = !!(ih && bankInc > ih.avg * 1.08);
+  const expInc = (incCapped ? ih.avg : bankInc) + fx.cashInc;
   // חודש שעבר ויש עליו דף בנק: רק מה שקרה בפועל – נכנס פחות יצא
   const actual = !isNow && st.hasBank && !st.est;
-  const income = actual ? st.inc : Math.max(expInc, st.inc);
+  const income = actual ? st.inc : Math.max(expInc, st.inc + fx.cashInc);
   const save = actual ? 0 : Math.round(income * (+K.goal.savePct || 0) / 100);
   // הוצאות קבועות שעוד לא ירדו = קבועות פחות מה שזוהה כקבוע
-  const fixedLeft = actual ? 0 : Math.max(0, fx.out - st.fixedSpent);
+  const fixedLeft = actual ? 0 : leftPicture(key).all;
   const varSpent = st.spend;
   const instNext = isNow ? installments().filter(x => x.end >= key).reduce((s, x) => s + 0, 0) : 0;
   const avail = income - fx.out - save;               // כמה מותר להוציא על משתנות (לפני שהוצא)
@@ -1698,7 +1750,8 @@ function bindHome(el){
       ${co.manualBank ? `<div class="kv"><span>תנועות ידניות אחרי תאריך היתרה</span><span>${money(co.manualBank)}</span></div>` : ''}
       <div class="kv" style="font-weight:700"><span>מקום עד המסגרת – עכשיו</span><span class="${co.now < 0 ? 'neg' : 'pos'}">${money(co.now)}</span></div>
       <div class="kv"><span>ועוד הכנסות שעוד ייכנסו החודש${co.incList.length ? ` (${co.incList.map(f => esc(f.name)).join(', ')})` : ''}</span><span class="pos">${money(co.incToCome)}</span></div>
-      <div class="kv"><span>פחות הוצאות קבועות שעוד ירדו</span><span class="neg">${money(-co.fixLeft)}</span></div>
+      ${co.loanLeft ? `<div class="kv"><span>פחות משכנתא והלוואות שעוד ירדו מהבנק</span><span class="neg">${money(-co.loanLeft)}</span></div>` : ''}
+      <div class="kv"><span>פחות הוצאות קבועות אחרות שעוד ירדו</span><span class="neg">${money(-co.nonLoan)}</span></div>
       <div class="kv" style="border-top:2px solid #e3e9f0;margin-top:6px;padding-top:10px"><span><b>צפוי בסוף החודש</b></span><span class="${co.end < 0 ? 'neg' : 'pos'}"><b>${money(co.end)}</b></span></div>
       <h4 style="margin:16px 0 6px">2. התקציב של החודש (נכנס מול יצא)</h4>` : ''}
 
@@ -2176,7 +2229,7 @@ function renderSet(){
   el.innerHTML = `
     <div class="card"><div class="row"><div class="tx2"><b>שאלון היכרות</b><small>${K.prof.done ? 'מולא – אפשר לעדכן בכל זמן' : 'כמה שאלות קצרות כדי שהחישובים יהיו מדויקים'}</small></div><button class="btn p" id="sWz" style="padding:9px 14px">${K.prof.done ? 'עדכון' : 'למילוי'}</button></div></div>
     <div class="card" id="fxBox"><h3>הכנסות והוצאות קבועות <span class="r">נטו ${money(fx.inc - fx.out, true)}</span></h3>
-      ${K.fixed.length ? ['in', 'out'].map(tp => K.fixed.filter(f => f.type === tp).map(f => `<div class="row" data-fx="${f.id}"><div class="tx2">${esc(f.name)}<small>${tp === 'in' ? 'הכנסה' : CATMAP[f.cat || 'other'].name}${f.var ? ' · משתנה (ממוצע חודשי)' : ''}${f.day ? ` · בערך ב־${f.day} לחודש` : ''}${f.match ? ` · מזוהה לפי "${esc(f.match)}"` : ''}</small></div><b class="${tp === 'in' ? 'pos' : 'neg'}" style="direction:ltr">${money(tp === 'in' ? +f.amount : -f.amount)}</b></div>`).join('')).join('') : '<div class="empty" style="padding:10px">עוד לא הוגדרו. מוסיפים כאן את מה שנכנס ויוצא כל חודש בערך באותו סכום.</div>'}
+      ${K.fixed.length ? ['in', 'out'].map(tp => K.fixed.filter(f => f.type === tp).map(f => `<div class="row" data-fx="${f.id}"><div class="tx2">${esc(f.name)}<small>${tp === 'in' ? 'הכנסה' : CATMAP[f.cat || 'other'].name}${f.cash ? ' · במזומן' : ''}${f.var ? ' · משתנה (ממוצע חודשי)' : ''}${f.day ? ` · בערך ב־${f.day} לחודש` : ''}${f.match ? ` · מזוהה לפי "${esc(f.match)}"` : ''}</small></div><b class="${tp === 'in' ? 'pos' : 'neg'}" style="direction:ltr">${money(tp === 'in' ? +f.amount : -f.amount)}</b></div>`).join('')).join('') : '<div class="empty" style="padding:10px">עוד לא הוגדרו. מוסיפים כאן את מה שנכנס ויוצא כל חודש בערך באותו סכום.</div>'}
       <div class="btns"><button class="btn g" data-addfx="in">+ הכנסה</button><button class="btn r" data-addfx="out">+ הוצאה</button></div>
       <button class="btn" id="sgFind" style="width:100%;margin-top:8px">חיפוש חיובים חוזרים בתנועות</button>
     </div>
@@ -2229,7 +2282,7 @@ function renderSet(){
   num('#sCycle', v => { K.cfg.cycleDay = Math.max(1, Math.min(28, v || 1)); K.cfg.mt = Date.now(); curKey = null; });
   el.querySelector('#sKey').onchange = e => { K.settings.aiKey = e.target.value.trim(); save(true); toast('נשמר'); };
   el.querySelectorAll('[data-addfx]').forEach(b => b.onclick = () => editFixed(null, b.dataset.addfx));
-  el.querySelectorAll('[data-fx]').forEach(r => r.onclick = () => editFixed(r.dataset.fx));
+  el.querySelectorAll('[data-fx]').forEach(r => r.onclick = () => /^cash_/.test(r.dataset.fx) ? cashSetup() : editFixed(r.dataset.fx));
   el.querySelectorAll('[data-delimp]').forEach(b => b.onclick = () => {
     const id = b.dataset.delimp; const n = K.tx.filter(t => t.imp === id).length;
     if (!confirm(`מחיקת הייבוא הזה תמחק ${n} תנועות מהאפליקציה (הקבצים עצמם לא נמחקים). להמשיך?`)) return;
