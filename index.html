@@ -159,7 +159,7 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '2.5';
+const VERSION = '2.6';
 const WHATSNEW = [
   'כמה חשבונות בנק: יתרה ומסגרת לכל חשבון, סה"כ בכל החשבונות, וזיהוי העברות בין החשבונות שלכם',
   'מסגרות כרטיסי האשראי: כמה תפוס, כמה פנוי, תשלומים עתידיים והחיוב הקרוב – עם התראה לפני התקרה',
@@ -679,10 +679,11 @@ function reviewImport(res, frame, balInfo){
     ${hasBank ? (() => { const det = (groups.find(g => g.t.src === 'bank' && g.t.bank) || {t: {}}).t.bank || (balInfo && balInfo.bank) || '';
       const match = allAccts().find(a => det && a.bank === det) || (!K.acct.bank || !det ? K.acct : null);
       return `<label class="f">לאיזה חשבון בנק?</label><select class="in" id="riAcct">${allAccts().map(a => `<option value="${a.id}"${match === a ? ' selected' : ''}>${esc(acctName(a))}</option>`).join('')}<option value="new"${!match ? ' selected' : ''}>חשבון חדש${det ? ' – בנק ' + det : ''}</option></select><input type="hidden" id="riDet" value="${esc(det)}">`; })() : ''}
-    ${hasBank ? `<label class="f">יתרה בחשבון (לפי הדף)</label><input class="in" id="riBal" inputmode="decimal" style="direction:ltr" value="${lastBal ? lastBal.balance : ''}">
+    ${hasBank ? `<label class="f">יתרה בחשבון (לפי הדף)</label>${signedField('riBal', lastBal ? lastBal.balance : '')}
       <label class="f">מסגרת האשראי בחשבון (כמה מותר להיות במינוס)</label><input class="in" id="riFrame" inputmode="numeric" style="direction:ltr" placeholder="למשל 10000" value="${frame || ''}">` : ''}
     <p style="font-size:13.5px;color:#6a7a8c">כל תנועה קוטלגה לבד. אפשר לתקן קטגוריה במסך "תנועות" – והמערכת תזכור לפעם הבאה.</p></div>
     <div class="sf"><div class="btns"><button class="btn" data-close>ביטול</button>${total ? '<button class="btn p" id="riGo" style="flex:2">ייבוא</button>' : balInfo ? '<button class="btn p" id="riGo" style="flex:2">עדכון היתרה</button>' : ''}</div></div>`, ov => {
+    bindSigned(ov);
     ov.querySelectorAll('[data-src]').forEach(sel => sel.onchange = () => {
       const g = groups[+sel.dataset.src]; g.t.src = sel.value;
       closeModal(true); modalPushed = true; reviewImport(res.map(r => r === g.t ? g.t : r), frame, balInfo);
@@ -710,7 +711,7 @@ function reviewImport(res, frame, balInfo){
         else A = acctOf(sel);
         if (!A.bank && det) A.bank = det;
         all.forEach(t => { if (t.src === 'bank') t.acct = A.id; });
-        const b = parseNum(ov.querySelector('#riBal').value), fr = parseNum(ov.querySelector('#riFrame').value);
+        const b = readSigned(ov, 'riBal'), fr = parseNum(ov.querySelector('#riFrame').value);
         if (b != null) Object.assign(A, {balance: b, balDate: lastBal && lastBal.balDate || ymd(new Date())});
         if (fr != null) A.frame = Math.abs(fr);
         A.mt = Date.now();
@@ -947,12 +948,13 @@ function editAcct(id){
   modal(`<div class="sb"><h3>${isNew ? 'חשבון בנק נוסף' : esc(acctName(a))}</h3>
     <label class="f">בנק</label><select class="in" id="acB"><option value="">בחירה…</option>${BANKS.map(([n]) => `<option${n === a.bank ? ' selected' : ''}>${n}</option>`).join('')}<option value="אחר"${a.bank && !BANKS.some(([n]) => n === a.bank) ? ' selected' : ''}>אחר</option></select>
     <label class="f">שם לחשבון (לא חובה)</label><input class="in" id="acN" value="${esc(a.name || '')}" placeholder="למשל: החשבון של אשתי / חשבון העסק">
-    <label class="f">יתרה נוכחית (₪, מינוס עם -)</label><input class="in" id="acBal" inputmode="decimal" style="direction:ltr" value="${a.balance ?? ''}">
+    <label class="f">יתרה נוכחית (₪)</label>${signedField('acBal', a.balance ?? '')}
     <label class="f">מסגרת אשראי בחשבון (₪)</label><input class="in" id="acF" inputmode="numeric" style="direction:ltr" value="${a.frame || ''}">
     </div><div class="sf"><div class="btns">${!isNew && a.id !== 'main' ? '<button class="btn r" id="acDel">הסרה</button>' : ''}<button class="btn" data-close>ביטול</button><button class="btn p" id="acGo">שמירה</button></div></div>`, ov => {
+    bindSigned(ov);
     ov.querySelector('#acGo').onclick = () => {
       a.bank = ov.querySelector('#acB').value; a.name = ov.querySelector('#acN').value.trim();
-      const b = parseNum(ov.querySelector('#acBal').value); if (b != null){ if (b !== a.balance || !a.balDate || a.balDate > ymd(new Date())) a.balDate = ymd(new Date()); a.balance = b; }
+      const b = readSigned(ov, 'acBal'); if (b != null){ if (b !== a.balance || !a.balDate || a.balDate > ymd(new Date())) a.balDate = ymd(new Date()); a.balance = b; }
       a.frame = Math.abs(parseNum(ov.querySelector('#acF').value) || 0); a.mt = Date.now();
       if (isNew){ K.accts = K.accts || []; K.accts.push(a); }
       save(); closeModal(); renderAll(); toast('נשמר');
@@ -973,6 +975,29 @@ function acctsHomeHtml(){
     ${list.length > 1 ? `<div class="kv" style="border-top:2px solid #e3e9f0;margin-top:8px;padding-top:10px"><span><b>סה"כ בכל החשבונות</b></span><span class="${tot < 0 ? 'neg' : 'pos'}">${money(tot)}</span></div>${totF ? `<div class="kv"><span>סה"כ מרחק מהמסגרות</span><span>${money(tot + totF)}</span></div>` : ''}` : ''}
     <button class="btn" id="quHome" style="width:100%;margin-top:10px;padding:10px">עדכון מהיר מצילום מסך</button>
   </div>`;
+}
+
+/* ---------- שדה סכום עם מינוס/פלוס (במקלדת המספרים אין מינוס) ---------- */
+function signedField(id, val, extra){
+  const neg = val != null && val !== '' && +val < 0;
+  return `<div class="sgf" style="display:flex;gap:6px;align-items:stretch">
+    <div class="seg" data-sgn="${id}" style="flex:0 0 auto;padding:3px"><button type="button" data-v="-" class="${neg ? 'on' : ''}" style="padding:8px 10px;${neg ? 'color:#c0392b' : ''}">מינוס</button><button type="button" data-v="+" class="${!neg ? 'on' : ''}" style="padding:8px 10px;${!neg ? 'color:#1e8a5a' : ''}">פלוס</button></div>
+    <input class="in" id="${id}" ${extra || ''} inputmode="decimal" style="direction:ltr;flex:1" value="${val == null || val === '' ? '' : Math.abs(+val)}" placeholder="0">
+  </div>`;
+}
+function bindSigned(root){
+  root.querySelectorAll('[data-sgn]').forEach(seg => seg.onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    seg.querySelectorAll('button').forEach(x => { x.classList.toggle('on', x === b); x.style.color = x === b ? (x.dataset.v === '-' ? '#c0392b' : '#1e8a5a') : ''; });
+  });
+  // מי שמקליד מינוס (מקלדת מלאה) – מעבירים אותו לכפתור
+  root.querySelectorAll('.sgf input').forEach(inp => inp.addEventListener('input', () => { if (/-/.test(inp.value)){ inp.value = inp.value.replace(/-/g, ''); const seg = inp.parentNode.querySelector('[data-sgn]'); seg.querySelector('[data-v="-"]').click(); } }));
+}
+function readSigned(root, id){
+  const inp = root.querySelector('#' + id); if (!inp) return null;
+  const v = parseNum(inp.value); if (v == null) return null;
+  const neg = root.querySelector(`[data-sgn="${id}"] [data-v="-"]`).classList.contains('on');
+  return neg ? -Math.abs(v) : Math.abs(v);
 }
 
 /* ---------- חישובים ---------- */
@@ -1217,7 +1242,7 @@ function wzDraw(){
     () => `<h3>הבנק וכרטיסי האשראי</h3>
       <label class="f">באיזה בנק החשבון הראשי?</label><select class="in" data-k="bank"><option value="">בחירה…</option>${BANKS.map(([n]) => `<option${n === d.bank ? ' selected' : ''}>${n}</option>`).join('')}</select>
       <label class="f">מסגרת האשראי בחשבון (כמה הבנק מאפשר להיות במינוס)</label><input class="in" data-k="frame" inputmode="numeric" style="direction:ltr" value="${d.frame}" placeholder="למשל 10000">
-      <label class="f">יתרה נוכחית בחשבון (מינוס עם -)</label><input class="in" data-k="bal" inputmode="decimal" style="direction:ltr" value="${d.bal}">
+      <label class="f">יתרה נוכחית בחשבון</label>${signedField('wzBal', d.bal)}
       <label class="f">באילו כרטיסי אשראי אתם משתמשים, ובאיזה יום הם יורדים מהבנק?</label>
       ${[['max', 'מקס'], ['cal', 'כאל'], ['isra', 'ישראכרט / אמריקן אקספרס']].map(([k, n]) => `<div style="display:flex;align-items:center;gap:8px;margin-top:8px"><label style="flex:2;display:flex;gap:8px;align-items:center;font-size:15px"><input type="checkbox" data-card="${k}" ${d.cards[k].on ? 'checked' : ''}> ${n}</label><span style="font-size:13px;color:#6a7a8c">יום חיוב</span><input class="in" data-cday="${k}" value="${d.cards[k].day}" inputmode="numeric" style="flex:.6;direction:ltr;padding:8px"><span style="font-size:13px;color:#6a7a8c">מסגרת</span><input class="in" data-climit="${k}" value="${d.cards[k].limit || ''}" inputmode="numeric" placeholder="₪" style="flex:1;direction:ltr;padding:8px"></div>`).join('')}`,
     () => `<h3>יעדים</h3>
@@ -1246,7 +1271,9 @@ function wzDraw(){
       ov.querySelectorAll('[data-cday]').forEach(i => d.cards[i.dataset.cday].day = +i.value || 0);
       ov.querySelectorAll('[data-climit]').forEach(i => d.cards[i.dataset.climit].limit = Math.abs(parseNum(i.value) || 0));
       const m = ov.querySelector('#wzMaaser'); if (m) d.maaser = m.checked;
+      if (ov.querySelector('#wzBal')){ const v = readSigned(ov, 'wzBal'); d.bal = v == null ? '' : v; }
     };
+    bindSigned(ov);
     const a = ov.querySelector('#wzAddInc'); if (a) a.onclick = () => { grab(); d.inc.push({name: '', amount: '', day: ''}); closeModal(true); wzDraw(); };
     ov.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { d.goal = b.dataset.g; ov.querySelectorAll('[data-g]').forEach(x => x.classList.toggle('on', x === b)); });
     const bk = ov.querySelector('#wzBack'); if (bk) bk.onclick = () => { grab(); wz.step--; closeModal(true); wzDraw(); };
