@@ -158,7 +158,7 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '1.9';
+const VERSION = '2.0';
 const WHATSNEW = [
   'שותף בתשלום משכנתא/הלוואה (ערב, הורים) – בחישוב נספר רק החלק שלך, עם זיהוי אוטומטי מדף הבנק',
   'כמה מסמכים שונים בבת אחת (משכנתא, הלוואות, תנועות) – כל אחד נכנס למקום שלו',
@@ -513,7 +513,7 @@ async function readAiFile(fileOrList){
   if (!key) throw new Error('nokey');
   const list = Array.isArray(fileOrList) ? fileOrList : [fileOrList], file = list[0];
   const parts = []; for (const f of list) parts.push(await filePart(f));
-  const models = [K.settings.aiModel || 'gemini-3.5-flash', 'gemini-3.5-flash-lite'];
+  const models = [K.settings.aiModel || 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'];
   let lastErr;
   for (const model of [...new Set(models)]){
     for (let attempt = 0; attempt < 2; attempt++){
@@ -521,7 +521,7 @@ async function readAiFile(fileOrList){
         const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {method: 'POST', headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({contents: [{parts: [{text: AI_PROMPT}, ...parts]}], generationConfig: {responseMimeType: 'application/json', temperature: 0.1}})});
         const j = await r.json();
-        if (j.error){ lastErr = new Error(j.error.message || 'ai'); if (/high demand|overloaded|unavailable|429|503/i.test(j.error.message || '') && attempt === 0){ await new Promise(s => setTimeout(s, 2500)); continue; } break; }
+        if (j.error){ lastErr = new Error(j.error.message || 'ai'); if (/not found|no longer|not supported|deprecated/i.test(j.error.message || '')) break; if (/high demand|overloaded|unavailable|429|503/i.test(j.error.message || '') && attempt === 0){ await new Promise(s => setTimeout(s, 2500)); continue; } break; }
         const txt = (j.candidates && j.candidates[0] && j.candidates[0].content.parts.map(p => p.text || '').join('')) || '{}';
         const o0 = JSON.parse(txt.replace(/^```json|```$/g, ''));
         const list = Array.isArray(o0.documents) ? o0.documents : Array.isArray(o0) ? o0 : [o0];
@@ -620,7 +620,7 @@ async function processFiles(files){
       if (!r.tables.length && r.balance == null) res.push({file: f._label || f.name, err: 'notable'});
     } catch(err){
       if (err.message === 'nokey') failedFiles.push(...u);
-      res.push({file: u.length > 1 ? label : f.name, err: err.message === 'nokey' ? 'nokey' : err.message === 'xlsx' ? 'xlsx' : 'read'});
+      res.push({file: u.length > 1 ? label : f.name, err: err.message === 'nokey' ? 'nokey' : err.message === 'xlsx' ? 'xlsx' : 'read', msg: err.message});
     }
   }
   busy(false);
@@ -654,7 +654,7 @@ function reviewImport(res, frame, balInfo){
       ${g.t.src === 'bank' ? `<div class="kv"><span>הכנסות</span><span class="pos">${money(sum(x => x.amt > 0))}</span></div>` : ''}
       ${top.length ? `<div style="margin-top:6px;font-size:13.5px;color:#4a5a6c">${top.map(([c, v]) => `<span class="pill" style="margin:2px">${CATMAP[c].name}: ${money(v)}</span>`).join(' ')}</div>` : ''}
     </div>`;
-  }).join('') + bad.map(b => `<div class="tip w" style="margin-bottom:8px"><b>${esc(b.file)}</b><br>${errTx[b.err]}</div>`).join('')
+  }).join('') + bad.map(b => `<div class="tip w" style="margin-bottom:8px"><b>${esc(b.file)}</b><br>${errTx[b.err]}${b.err === 'read' && b.msg ? `<br><small style="direction:ltr;display:block;text-align:left;opacity:.8">${esc(String(b.msg).slice(0, 160))}</small>` : ''}</div>`).join('')
   + (bad.some(b => b.err === 'nokey') ? `<div class="card" style="box-shadow:none;border:1.5px solid #f3d6a8"><h3>מפתח Gemini</h3>
       <p style="font-size:14px;margin-top:0">אם יש מפתח בסל חכם: שם ← הגדרות ← מעתיקים את המפתח, ומדביקים כאן. אין מפתח? מקבלים בחינם תוך דקה באתר <b>aistudio.google.com/apikey</b> ← Create API key.</p>
       <div style="display:flex;gap:6px"><input class="in" id="riKey" placeholder="AIza..." style="direction:ltr;flex:1"><button class="btn" id="riPaste">הדבקה</button></div>
@@ -1491,6 +1491,12 @@ function whatsNew(){
 }
 load();
 loadSiblingKey();
+function checkLoanLink(){
+  const m = location.hash.match(/^#loan=([\w-]+)/); if (!m) return;
+  history.replaceState(null, '', location.pathname);
+  try { const b = m[1].replace(/-/g, '+').replace(/_/g, '/'); const o = JSON.parse(decodeURIComponent(escape(atob(b + '==='.slice((b.length + 3) % 4))))); setTimeout(() => editLoan(normLoan(o, 'link'), true, 'פרטים שהתקבלו בקישור'), 700); } catch(_) { toast('הקישור לא תקין'); }
+}
+window.addEventListener('hashchange', checkLoanLink);
 (() => {
   // חיבור אוטומטי לחשבון המשותף של סל חכם (כשהשניים באותו טלפון ודפדפן)
   const sal = salState();
@@ -1500,6 +1506,7 @@ loadSiblingKey();
   }, 900); }
 })();
 renderHome();
+checkLoanLink();
 setSyncDot(K.sync && K.sync.code ? 'ok' : '');
 whatsNew();
 if (K.sync && K.sync.code) setTimeout(syncNow, 1200);
