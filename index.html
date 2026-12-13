@@ -159,7 +159,7 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '2.4';
+const VERSION = '2.5';
 const WHATSNEW = [
   'כמה חשבונות בנק: יתרה ומסגרת לכל חשבון, סה"כ בכל החשבונות, וזיהוי העברות בין החשבונות שלכם',
   'מסגרות כרטיסי האשראי: כמה תפוס, כמה פנוי, תשלומים עתידיים והחיוב הקרוב – עם התראה לפני התקרה',
@@ -498,6 +498,7 @@ const AI_PROMPT = `זה מסמך כספי ישראלי: דף חשבון בנק, 
 אם בצילום אין שנה בתאריך – השתמש בשנה האחרונה כך שהתאריך לא יהיה אחרי היום (${new Date().toLocaleDateString('he-IL')}). "היום"/"אתמול" – לפי התאריך של היום.
 אם הצילומים מגיעים ממקורות שונים (למשל בנק וכרטיס), סמן בכל שורה "source" משלה (bank/max/cal/isra/card). התעלם מכפתורים, פרסומות ותפריטים.
 אם התמונות/הקבצים כוללים כמה מסמכים מסוגים שונים (למשל צילום משכנתא + צילום הלוואה + צילום תנועות בנק) – החזר {"documents":[...]} כשכל איבר הוא אחד מהמבנים למעלה עם doc_type משלו. כל הלוואה או מסלול-הלוואה נפרד = איבר loan נפרד; משכנתא עם כמה מסלולים = איבר loan אחד עם tracks.
+אם הצילום מאפליקציה/אתר של חברת אשראי (מקס, כאל, ישראכרט) – source הוא max/cal/isra, ואז אל תמלא balance/frame. במקומם: "card_limit" = מסגרת הכרטיס, "card_used" = סכום שנוצל/לחיוב, "card_next_charge" = תאריך החיוב הקרוב (YYYY-MM-DD), "card4" = 4 ספרות אם מופיעות.
 balance הוא אך ורק יתרת העו"ש ("היתרה שלך" / "יתרה בחשבון") – לא יתרת הלוואה, לא מסגרת, לא "יתרה לניצול" ולא סכום עסקה. frame רק אם כתוב במפורש "מסגרת". אל תמציא תאריך עתידי.
 אם בצילום רואים רק את יתרת החשבון (בלי רשימת תנועות) – החזר doc_type statement עם rows ריק, balance = היתרה (מינוס עם סימן -), frame אם מופיעה מסגרת, ו-balance_date = התאריך שמופיע או היום.`;
 async function filePart(file){
@@ -536,7 +537,7 @@ async function readAiFile(fileOrList){
           if (o.doc_type === 'loan'){ out.loans.push(normLoan(o, 'doc')); continue; }
           if (o.doc_type === 'payslip'){ out.payslips.push(o); continue; }
           const st = stmtFrom(o, file);
-          out.tables.push(...st.tables); if (st.bank) out.bank = st.bank; if (st.frame) out.frame = st.frame; if (st.balance != null){ out.balance = st.balance; out.balDate = st.balDate; }
+          out.tables.push(...st.tables); if (st.bank) out.bank = st.bank; if (st.cardInfo) out.cardInfo = st.cardInfo; if (st.frame) out.frame = st.frame; if (st.balance != null){ out.balance = st.balance; out.balDate = st.balDate; }
         }
         return out;
       } catch(e){ lastErr = e; }
@@ -551,7 +552,10 @@ function stmtFrom(o, file){
         const rows = (o.rows || []).map(x => { let d = parseDateAny(x.date); if (d && d > today){ const y = +d.slice(0, 4) - 1; d = y + d.slice(4); } return {d, desc: normDesc(x.desc), amt: +parseNum(x.amount), chg: parseDateAny(x.charge_date), bal: x.balance == null ? null : +parseNum(x.balance), notes: normDesc(x.notes), card4: String(x.card4 || '').slice(-4), hint: '', src: SRC_NAME[x.source] ? x.source : src}; }).filter(x => x.d && isFinite(x.amt) && x.amt);
         const bySrc = {}; for (const r of rows) (bySrc[r.src] = bySrc[r.src] || []).push(r);
         const bn = detectBank((o.bank_name || '') + ' ' + file.name);
-        return {bank: bn, tables: Object.entries(bySrc).map(([sr, rr]) => ({src: sr, rows: rr, ai: true, bank: sr === 'bank' ? bn : '', title: o.bank_name || ''})), frame: o.frame ? Math.abs(+o.frame) : null, balance: o.balance, balDate: parseDateAny(o.balance_date)};
+        const isCard = src !== 'bank';
+        const cardInfo = isCard && (o.card_limit || o.frame) ? {src, card4: String(o.card4 || '').replace(/\D/g, '').slice(-4), limit: Math.abs(parseNum(o.card_limit || o.frame) || 0), used: o.card_used != null ? Math.abs(parseNum(o.card_used) || 0) : null, next: parseDateAny(o.card_next_charge)} : null;
+        if (isCard){ o.balance = null; o.frame = null; }
+        return {cardInfo, bank: bn, tables: Object.entries(bySrc).map(([sr, rr]) => ({src: sr, rows: rr, ai: true, bank: sr === 'bank' ? bn : '', title: o.bank_name || ''})), frame: o.frame ? Math.abs(+o.frame) : null, balance: o.balance, balDate: parseDateAny(o.balance_date)};
 }
 
 /* ---------- ייבוא ---------- */
@@ -602,7 +606,7 @@ $('#fileIn').onchange = e => { const files = [...e.target.files]; e.target.value
 let failedFiles = [];
 async function processFiles(files){
   closeModal(); failedFiles = [];
-  const res = [], docs = []; let frame = null, balInfo = null;
+  const res = [], docs = [], cardInfos = []; let frame = null, balInfo = null;
   // צילומי מסך נשלחים יחד (עד 8 בכל פעם) – כי הם בדרך כלל המשך אחד של השני
   const isImg = f => /^image\//.test(f.type) || /\.(png|jpe?g|webp|heic|heif)$/i.test(f.name);
   const imgs = files.filter(isImg), units = files.filter(f => !isImg(f)).map(f => [f]);
@@ -621,6 +625,7 @@ async function processFiles(files){
       for (const p of r.payslips || []) docs.push({file: fl, payslip: p});
       if (u.length > 1) f._label = label;
       if ((r.loan || (r.loans || []).length || (r.payslips || []).length) && !r.tables.length && r.balance == null) continue;
+      if (r.cardInfo && r.cardInfo.limit){ cardInfos.push(r.cardInfo); if (!r.tables.length) continue; }
       if (r.frame) frame = r.frame;
       if (r.balance != null && isFinite(+parseNum(r.balance))){ let bd = r.balDate || ymd(new Date()); if (bd > ymd(new Date())) bd = ymd(new Date()); balInfo = {balance: +parseNum(r.balance), balDate: bd, bank: r.bank || ''}; }
       for (const t of r.tables) res.push(Object.assign(t, {file: f._label || f.name}));
@@ -631,6 +636,8 @@ async function processFiles(files){
     }
   }
   busy(false);
+  for (const ci of cardInfos) applyCardInfo(ci);
+  if (cardInfos.length && !res.length && !balInfo && !docs.length) return;
   if (docs.length && !res.length && !balInfo){ reviewDocs(docs); return; }
   if (docs.length) pendingDocs = docs;
   reviewImport(res, frame, balInfo);
@@ -890,6 +897,13 @@ function editCard(id){
     };
     const d = ov.querySelector('#ccDel'); if (d) d.onclick = () => { K.cards = K.cards.filter(x => x !== c); K.tomb['c:' + c.id] = Date.now(); save(); closeModal(); renderAll(); };
   });
+}
+function applyCardInfo(ci){
+  const cs = allCards(); let c = cs.find(x => x.src === ci.src && ci.card4 && x.card4 === ci.card4) || cs.find(x => x.src === ci.src && (!ci.card4 || !x.card4)) || (cs.filter(x => x.src === ci.src).length === 1 ? cs.find(x => x.src === ci.src) : null);
+  if (!c){ c = {id: cardId(ci.src, ci.card4), src: ci.src, card4: ci.card4 || '', name: '', limit: 0, day: 10, mt: 0}; K.cards.push(c); }
+  c.limit = ci.limit; if (ci.next) c.day = +ci.next.slice(8, 10) || c.day; c.mt = Date.now();
+  save(); renderAll();
+  toast(`${cardName(c)}: מסגרת ${money(ci.limit)}${ci.used != null ? ` · נוצל ${money(ci.used)}` : ''}`);
 }
 function cardsHomeHtml(){
   const cs = allCards().filter(c => c.limit);
