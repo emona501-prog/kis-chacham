@@ -21,6 +21,7 @@ body{font-family:'Rubik','Segoe UI','Arial Hebrew',Arial,sans-serif;background:#
 button{cursor:pointer;font:inherit}
 header{position:sticky;top:0;z-index:20;background:linear-gradient(135deg,#1f4f7a,#2f6fa3);color:#fff;padding:calc(env(safe-area-inset-top) + 10px) 14px 10px;display:flex;align-items:center;gap:10px;box-shadow:0 2px 12px rgba(0,0,0,.12)}
 header h1{margin:0;font-size:21px}
+.fxd{border:1px solid #e3e9f0;border-radius:14px;margin:8px 0;padding:0 12px}.fxd summary{list-style:none;display:flex;justify-content:space-between;align-items:center;padding:13px 0;cursor:pointer;font-weight:700;font-size:15.5px}.fxd summary::-webkit-details-marker{display:none}.fxd summary span::before{content:'';display:inline-block;width:8px;height:8px;border-left:2.5px solid #1f4f7a;border-bottom:2.5px solid #1f4f7a;transform:rotate(45deg);margin-left:10px;margin-bottom:3px;transition:transform .15s}.fxd[open] summary span::before{transform:rotate(-45deg)}.fxd small{color:#8a97a6;font-weight:400}
 .mBack{flex:none;margin:10px 12px -6px auto;width:38px;height:38px;border-radius:50%;border:0;background:#eef2f6;color:#1f4f7a;display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:2}
 header .sub{font-size:12.5px;opacity:.9;margin-top:2px}
 #syncDot{display:none;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:middle;background:#9fe3bf}
@@ -161,8 +162,10 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '5.7';
+const VERSION = '5.8';
 const WHATSNEW = [
+  'בהגדרות: ההכנסות וההוצאות הקבועות בלשוניות נפתחות',
+  'גיבוי וייצוא: בחירה בין שמירה בטלפון לשיתוף',
   'תובנות לחודש: לוחצים על תובנה ומגיעים ישר לפרטים – עסקאות בתשלומים, קטגוריה, כרטיס או מצב הבנק',
   'הלוואות ומשכנתא: המערכת משווה למה שיורד בפועל מהבנק – מזהה ערב/שותף שמשלם חלק, ותשלומי הלוואה שעוד לא הוגדרו',
   'מסך הבית אומר כמה מותר לבזבז עד סוף המחזור בלי לחרוג – או כמה חסר',
@@ -1508,7 +1511,7 @@ function recurring(){
 }
 
 /* ---------- מסך הבית ---------- */
-let curView = 'home', curKey = null;
+let curView = 'home', curKey = null; const openFx = {};
 function nowKey(){ return cycleOf(ymd(new Date())); }
 function show(v, fromPop){
   if (v === 'imp'){ openImport(); return; }
@@ -2306,7 +2309,7 @@ function renderSet(){
   el.innerHTML = `
     <div class="card"><div class="row"><div class="tx2"><b>שאלון היכרות</b><small>${K.prof.done ? 'מולא – אפשר לעדכן בכל זמן' : 'כמה שאלות קצרות כדי שהחישובים יהיו מדויקים'}</small></div><button class="btn p" id="sWz" style="padding:9px 14px">${K.prof.done ? 'עדכון' : 'למילוי'}</button></div></div>
     <div class="card" id="fxBox"><h3>הכנסות והוצאות קבועות <span class="r">נטו ${money(fx.inc - fx.out, true)}</span></h3>
-      ${K.fixed.length ? ['in', 'out'].map(tp => K.fixed.filter(f => f.type === tp).map(f => `<div class="row" data-fx="${f.id}"><div class="tx2">${esc(f.name)}<small>${tp === 'in' ? 'הכנסה' : CATMAP[f.cat || 'other'].name}${f.cash ? ' · במזומן' : ''}${f.var ? ' · משתנה (ממוצע חודשי)' : ''}${f.day ? ` · בערך ב־${f.day} לחודש` : ''}${f.match ? ` · מזוהה לפי "${esc(f.match)}"` : ''}</small></div><b class="${tp === 'in' ? 'pos' : 'neg'}" style="direction:ltr">${money(tp === 'in' ? +f.amount : -f.amount)}</b></div>`).join('')).join('') : '<div class="empty" style="padding:10px">עוד לא הוגדרו. מוסיפים כאן את מה שנכנס ויוצא כל חודש בערך באותו סכום.</div>'}
+      ${K.fixed.length ? ['in', 'out'].map(tp => { const L = K.fixed.filter(f => f.type === tp); if (!L.length) return ''; const tot = L.reduce((a, f) => a + (+f.amount || 0), 0); return `<details class="fxd"${openFx[tp] ? ' open' : ''} data-fxd="${tp}"><summary><span>${tp === 'in' ? 'הכנסות קבועות' : 'הוצאות קבועות'} <small>(${L.length})</small></span><b class="${tp === 'in' ? 'pos' : 'neg'}">${money(tp === 'in' ? tot : -tot)}</b></summary>${L.map(f => `<div class="row" data-fx="${f.id}"><div class="tx2">${esc(f.name)}<small>${tp === 'in' ? 'הכנסה' : CATMAP[f.cat || 'other'].name}${f.cash ? ' · במזומן' : ''}${f.var ? ' · משתנה (ממוצע חודשי)' : ''}${f.day ? ` · בערך ב־${f.day} לחודש` : ''}${f.match ? ` · מזוהה לפי "${esc(f.match)}"` : ''}</small></div><b class="${tp === 'in' ? 'pos' : 'neg'}" style="direction:ltr">${money(tp === 'in' ? +f.amount : -f.amount)}</b></div>`).join('')}</details>`; }).join('') : '<div class="empty" style="padding:10px">עוד לא הוגדרו. מוסיפים כאן את מה שנכנס ויוצא כל חודש בערך באותו סכום.</div>'}
       <div class="btns"><button class="btn g" data-addfx="in">+ הכנסה</button><button class="btn r" data-addfx="out">+ הוצאה</button></div>
       <button class="btn" id="sgFind" style="width:100%;margin-top:8px">חיפוש חיובים חוזרים בתנועות</button>
     </div>
@@ -2363,6 +2366,7 @@ function renderSet(){
   num('#sCycle', v => { K.cfg.cycleDay = Math.max(1, Math.min(28, v || 1)); K.cfg.mt = Date.now(); curKey = null; });
   el.querySelector('#sKey').onchange = e => { K.settings.aiKey = e.target.value.trim(); save(true); toast('נשמר'); };
   el.querySelectorAll('[data-addfx]').forEach(b => b.onclick = () => editFixed(null, b.dataset.addfx));
+  el.querySelectorAll('[data-fxd]').forEach(d => d.ontoggle = () => { openFx[d.dataset.fxd] = d.open; });
   el.querySelectorAll('[data-fx]').forEach(r => r.onclick = () => /^cash_/.test(r.dataset.fx) ? cashSetup() : editFixed(r.dataset.fx));
   el.querySelectorAll('[data-delimp]').forEach(b => b.onclick = () => {
     const id = b.dataset.delimp; const n = K.tx.filter(t => t.imp === id).length;
@@ -2418,12 +2422,19 @@ function editFixed(id, type){
     const d = ov.querySelector('#fDel'); if (d) d.onclick = () => { K.fixed = K.fixed.filter(x => x !== f); K.tomb['f:' + f.id] = Date.now(); save(); closeModal(); renderAll(); };
   });
 }
+// שמירת קובץ: בחירה בין הורדה לטלפון לבין שיתוף (וואטסאפ / מייל / דרייב) – עם גיבוי אם אחד לא עובד
+function saveOrShare(text, name, title, mime){
+  const download = () => { try { const blob = new Blob([text], {type: mime || 'application/octet-stream'}); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { a.remove(); URL.revokeObjectURL(a.href); }, 1500); toast('הקובץ נשמר בתיקיית ההורדות'); } catch(e) { toast('השמירה לא הצליחה – נסו שיתוף'); } };
+  const share = () => { const f = new File([text], name, {type: 'text/plain'}); if (navigator.canShare && navigator.canShare({files: [f]})) navigator.share({files: [f], title}).catch(e => { if (e && e.name !== 'AbortError') download(); }); else download(); };
+  modal(`<div class="sb"><h3>${esc(title)}</h3><p style="font-size:14.5px;margin-top:0">הקובץ <b style="direction:ltr;display:inline-block">${esc(name)}</b> מוכן.</p></div>
+    <div class="sf"><div class="btns"><button class="btn" id="svDl">שמירה בטלפון</button><button class="btn p" id="svSh">שיתוף (וואטסאפ / מייל)</button></div></div>`, ov => {
+    ov.querySelector('#svDl').onclick = () => { closeModal(); download(); };
+    ov.querySelector('#svSh').onclick = () => { closeModal(); share(); };
+  });
+}
 function backupData(){
   const data = JSON.parse(payload()); data.backup = ymd(new Date()); data.version = VERSION;
-  const blob = new Blob([JSON.stringify(data)], {type: 'application/json'});
-  const file = new File([blob], `kis-backup-${ymd(new Date())}.json`, {type: 'application/json'});
-  if (navigator.canShare && navigator.canShare({files: [file]})) navigator.share({files: [file], title: 'כיס חכם – גיבוי'}).catch(() => {});
-  else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click(); }
+  saveOrShare(JSON.stringify(data), `kis-backup-${ymd(new Date())}.json`, 'כיס חכם – גיבוי', 'application/json');
 }
 function restoreData(text){
   let R; try { R = JSON.parse(text); } catch(_) { return toast('הקובץ לא נקרא – צריך קובץ גיבוי של כיס חכם'); }
@@ -2476,10 +2487,7 @@ function exportData(){
   const rows = [['תאריך', 'תיאור', 'סכום', 'קטגוריה', 'מקור', 'תשלום', 'הערה']].concat(K.tx.slice().sort((a, b) => a.d < b.d ? -1 : 1).map(t => [t.d, t.desc, t.amt, catOf(t).name, SRC_NAME[t.src], t.inst ? t.inst.join('/') : '', t.note]));
   const csv = '﻿' + rows.map(r => r.map(c => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\n') +
     `\n\n"קבועים"\n` + K.fixed.map(f => `"${f.type === 'in' ? 'הכנסה' : 'הוצאה'}","${f.name}",${f.amount}`).join('\n') + `\n"מסגרת",${K.acct.frame || 0}\n"יתרה",${K.acct.balance ?? ''}`;
-  const blob = new Blob([csv], {type: 'text/csv;charset=utf-8'});
-  const file = new File([blob], `כיס-חכם-${ymd(new Date())}.csv`, {type: 'text/csv'});
-  if (navigator.canShare && navigator.canShare({files: [file]})) navigator.share({files: [file], title: 'כיס חכם – נתונים'}).catch(() => {});
-  else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click(); }
+  saveOrShare(csv, `kis-data-${ymd(new Date())}.csv`, 'כיס חכם – ייצוא לניתוח', 'text/csv;charset=utf-8');
 }
 
 /* ---------- סנכרון (אותו שרת של סל חכם, קובץ נפרד) ---------- */
