@@ -161,7 +161,7 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '5.6';
+const VERSION = '5.7';
 const WHATSNEW = [
   'תובנות לחודש: לוחצים על תובנה ומגיעים ישר לפרטים – עסקאות בתשלומים, קטגוריה, כרטיס או מצב הבנק',
   'הלוואות ומשכנתא: המערכת משווה למה שיורד בפועל מהבנק – מזהה ערב/שותף שמשלם חלק, ותשלומי הלוואה שעוד לא הוגדרו',
@@ -2403,13 +2403,14 @@ function editFixed(id, type){
     <label class="f">סכום חודשי (₪)</label><input class="in" id="fA" inputmode="decimal" style="direction:ltr" value="${f.amount}">
     ${f.type === 'out' ? `<label class="f">קטגוריה</label><select class="in" id="fC">${outCats.map(([c, n]) => `<option value="${c}"${c === f.cat ? ' selected' : ''}>${n}</option>`).join('')}</select>` : ''}
     ${f.type === 'out' ? `<label class="row" style="cursor:pointer;align-items:center;margin-top:10px"><input type="checkbox" id="fV" ${f.var ? 'checked' : ''} style="width:20px;height:20px"><div class="tx2">הסכום משתנה מחודש לחודש<small>המערכת תחשב ממוצע חודשי לפי מה שירד בפועל, ותעדכן אותו בכל ייבוא</small></div></label>` : ''}
+    <label class="row" style="cursor:pointer;align-items:center;margin-top:10px"><input type="checkbox" id="fCash" ${f.cash ? 'checked' : ''} style="width:20px;height:20px"><div class="tx2">במזומן<small>לא עובר בחשבון הבנק – נספר בתקציב אבל לא בחישוב היתרה בבנק</small></div></label>
     <label class="f">יום בחודש (בערך)</label><input class="in" id="fD" inputmode="numeric" style="direction:ltr" value="${f.day || ''}" placeholder="למשל 10">
     ${f.type === 'out' ? `<label class="f">איך זה מופיע בדף הבנק/אשראי (לא חובה)</label><input class="in" id="fM" value="${esc(f.match)}" placeholder="למשל: הגיחון / חברת החשמל"><small style="color:#6a7a8c;display:block;margin-top:5px">כך המערכת יודעת שההוצאה כבר ירדה החודש, ולא סופרת אותה פעמיים.</small>` : ''}
     </div><div class="sf"><div class="btns">${isNew ? '' : '<button class="btn r" id="fDel">מחיקה</button>'}<button class="btn" data-close>ביטול</button><button class="btn p" id="fGo">שמירה</button></div></div>`, ov => {
     ov.querySelector('#fGo').onclick = () => {
       const name = ov.querySelector('#fN').value.trim(), amount = Math.abs(parseNum(ov.querySelector('#fA').value) || 0);
       if (!name || !amount) return toast('צריך שם וסכום');
-      Object.assign(f, {name, amount, day: Math.max(0, Math.min(31, parseInt(ov.querySelector('#fD').value) || 0)), mt: Date.now()});
+      Object.assign(f, {name, amount, day: Math.max(0, Math.min(31, parseInt(ov.querySelector('#fD').value) || 0)), cash: ov.querySelector('#fCash').checked || undefined, mt: Date.now()});
       if (f.type === 'out'){ f.cat = ov.querySelector('#fC').value; f.match = normDesc(ov.querySelector('#fM').value); f.var = ov.querySelector('#fV').checked || undefined; if (f.var && f.match){ const h = varHistory(f.match); if (h) f.amount = h.avg; } }
       if (isNew) K.fixed.push(f);
       save(); closeModal(); renderAll();
