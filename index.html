@@ -161,8 +161,9 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '5.2';
+const VERSION = '5.3';
 const WHATSNEW = [
+  'תובנות לחודש: לוחצים על תובנה ומגיעים ישר לפרטים – עסקאות בתשלומים, קטגוריה, כרטיס או מצב הבנק',
   'הלוואות ומשכנתא: המערכת משווה למה שיורד בפועל מהבנק – מזהה ערב/שותף שמשלם חלק, ותשלומי הלוואה שעוד לא הוגדרו',
   'מסך הבית אומר כמה מותר לבזבז עד סוף המחזור בלי לחרוג – או כמה חסר',
   'יעד חודשי להקטנת המינוס: נשמר בצד לפני שמחשבים כמה מותר לבזבז, עם הערכה מתי המינוס ייסגר',
@@ -1040,11 +1041,21 @@ function cardsHomeHtml(){
       <div style="height:9px;background:#eef2f6;border-radius:5px;margin-top:5px;overflow:hidden"><i style="display:block;height:100%;width:${pct}%;background:${pct > 85 ? '#c0392b' : pct > 65 ? '#e0a020' : '#1e8a5a'}"></i></div>
       <small style="color:#6a7a8c">תפוס ${money(u.used)} מתוך ${money(c.limit)}${u.inst ? ` (מזה ${money(u.inst)} תשלומים עתידיים)` : ''} · חיוב הבא ${fmtD(u.next)}: כ־${money(u.open)}</small></div>`; }).join('')}</div>`;
 }
+// פירוט העסקאות בתשלומים שעוד פתוחות
+function instDetail(){
+  const list = installments(), per = list.reduce((a, x) => a + x.per, 0), tot = list.reduce((a, x) => a + x.total, 0);
+  modal(`<div class="sb"><h3>עסקאות בתשלומים פתוחות</h3>
+    <div class="kv"><span>יורד בכל חודש</span><b>${money(per)}</b></div><div class="kv" style="margin-bottom:8px"><span>סה"כ שעוד נשאר לשלם</span><b>${money(tot)}</b></div>
+    ${list.map(x => `<div class="row" data-it="${x.t.id}" style="cursor:pointer"><div class="tx2">${esc(x.t.desc)}<small>תשלום ${x.t.inst[0]} מתוך ${x.t.inst[1]} · נשארו ${x.left} · מסתיים בערך ב־${HEB_M[+x.end.slice(5) - 1]} ${x.end.slice(0, 4)}${x.t.od ? ` · נקנה ב־${fmtD(x.t.od)}` : ''}</small></div><div style="text-align:left"><b>${money(x.per)}</b><small style="display:block;color:#6a7a8c">נשאר ${money(x.total)}</small></div></div>`).join('') || '<p style="color:#8a97a6">אין עסקאות פתוחות</p>'}</div>
+    <div class="sf"><div class="btns"><button class="btn p" data-close>סגירה</button></div></div>`, ov => {
+    ov.querySelectorAll('[data-it]').forEach(r => r.onclick = () => { closeModal(); editTx(r.dataset.it); });
+  });
+}
 function cardAlerts(){
   const out = [];
   for (const c of allCards().filter(c => c.limit)){ const u = cardUsage(c), pct = u.used / c.limit;
-    if (pct > 0.85) out.push(['b', `${cardName(c)}: נוצלו ${Math.round(pct * 100)}% מהמסגרת – נשארו ${money(c.limit - u.used)}.`, 'קרוב לתקרה – עסקה גדולה עלולה להידחות.']);
-    else if (pct > 0.65) out.push(['w', `${cardName(c)}: נוצלו ${Math.round(pct * 100)}% מהמסגרת.`, `בחיוב הקרוב (${fmtD(u.next)}) ירדו מהבנק כ־${money(u.open)}.`]); }
+    if (pct > 0.85) out.push(['b', `${cardName(c)}: נוצלו ${Math.round(pct * 100)}% מהמסגרת – נשארו ${money(c.limit - u.used)}.`, 'קרוב לתקרה – עסקה גדולה עלולה להידחות.', 'card:' + c.id]);
+    else if (pct > 0.65) out.push(['w', `${cardName(c)}: נוצלו ${Math.round(pct * 100)}% מהמסגרת.`, `בחיוב הקרוב (${fmtD(u.next)}) ירדו מהבנק כ־${money(u.open)}.`, 'card:' + c.id]); }
   return out;
 }
 
@@ -1468,7 +1479,7 @@ function fixedTotals(){
 function installments(){
   // עסקאות בתשלומים שעוד לא נגמרו – לפי העסקה האחרונה של כל רכישה
   const by = {};
-  for (const t of K.tx) if (t.inst && t.amt < 0){ const k = mkey(t.desc) + '|' + t.inst[1] + '|' + Math.round(t.amt); if (!by[k] || by[k].inst[0] < t.inst[0]) by[k] = t; }
+  for (const t of K.tx) if (t.inst && t.amt < 0){ const k = mkey(t.desc) + '|' + t.inst[1] + '|' + Math.round(t.amt / 10); if (!by[k] || by[k].inst[0] < t.inst[0]) by[k] = t; }
   const now = ymOf(ymd(new Date()));
   return Object.values(by).map(t => {
     const left = t.inst[1] - t.inst[0];
@@ -1698,10 +1709,11 @@ function alertsFor(key){
   // 1. מינוס / מסגרת
   for (const A of allAccts()) if (A.balance != null){
     const room = A.balance + (+A.frame || 0), nm = multiAcct() ? acctName(A) + ': ' : '';
-    if (A.balance < 0 && A.frame && room < A.frame * 0.15) out.push(['b', `${nm}קרוב מאוד לקצה המסגרת – נשארו רק ${money(room)} עד התקרה.`, 'כדאי לעצור הוצאות שאינן הכרחיות עד ההכנסה הבאה.']);
-    else if (A.balance < 0) out.push(['w', `${nm}החשבון במינוס של ${money(-A.balance)}${A.frame ? ` (מתוך מסגרת ${money(A.frame)})` : ''}.`, 'על מינוס משלמים ריבית – כל שקל שחוזר לפלוס חוסך כסף.']);
+    if (A.balance < 0 && A.frame && room < 0) out.push(['b', `${nm}החשבון ${money(-room)} מעבר למסגרת (מינוס ${money(-A.balance)}, מסגרת ${money(A.frame)}).`, 'הבנק יכול לחזיר חיובים ולגבות ריבית חריגה גבוהה – זה הדבר הראשון לסגור.', 'bank']);
+    else if (A.balance < 0 && A.frame && room < A.frame * 0.15) out.push(['b', `${nm}קרוב מאוד לקצה המסגרת – נשארו רק ${money(room)} עד התקרה.`, 'כדאי לעצור הוצאות שאינן הכרחיות עד ההכנסה הבאה.', 'bank']);
+    else if (A.balance < 0) out.push(['w', `${nm}החשבון במינוס של ${money(-A.balance)}${A.frame ? ` (מתוך מסגרת ${money(A.frame)})` : ''}.`, 'על מינוס משלמים ריבית – כל שקל שחוזר לפלוס חוסך כסף.', 'bank']);
   }
-  if (b.isNow && b.left < 0) out.push(['b', `בקצב הנוכחי החודש ייגמר בגירעון של ${money(-b.left)}.`, 'ההוצאות כבר עברו את מה שנשאר אחרי הקבועות והחיסכון.']);
+  if (b.isNow && b.left < 0 && !cashOutlook(key)) out.push(['b', `בקצב הנוכחי החודש ייגמר בגירעון של ${money(-b.left)}.`, 'ההוצאות כבר עברו את מה שנשאר אחרי הקבועות והחיסכון.']);
   // 2. קטגוריות חריגות לעומת ממוצע 3 חודשים קודמים
   const prevKeys = [1, 2, 3].map(n => shiftKey(key, -n)).filter(k => monthsWithData().includes(k));
   if (prevKeys.length){
@@ -1709,17 +1721,17 @@ function alertsFor(key){
     for (const [c, v] of Object.entries(st.byCat)){
       if (['cardpay','loan','rent','insur','bills'].includes(c)) continue;
       const avg = prev.reduce((s, p) => s + (p.byCat[c] || 0), 0) / prev.length;
-      if (avg > 150 && v > avg * 1.35 && v - avg > 200) out.push(['w', `${CATMAP[c].name}: ${money(v)} – יותר ב־${money(v - avg)} מהממוצע (${money(avg)}).`, b.isNow ? 'זה המקום הראשון להתאפק בו החודש.' : '']);
+      if (avg > 150 && v > avg * 1.35 && v - avg > 200) out.push(['w', `${CATMAP[c].name}: ${money(v)} – יותר ב־${money(v - avg)} מהממוצע (${money(avg)}).`, b.isNow ? 'זה המקום הראשון להתאפק בו החודש.' : '', 'cat:' + c]);
     }
   }
   // 3. עמלות וריבית
   const fees = st.byCat.fees || 0;
-  if (fees > 30) out.push(['w', `שילמת ${money(fees)} עמלות וריבית בחודש הזה.`, 'שווה לבקש מהבנק מסלול עמלות זול יותר, ולהקטין מינוס.']);
+  if (fees > 30) out.push(['w', `שילמת ${money(fees)} עמלות וריבית בחודש הזה.`, 'שווה לבקש מהבנק מסלול עמלות זול יותר, ולהקטין מינוס.', 'cat:fees']);
   // 4. תשלומים פתוחים
   const inst = installments();
-  if (inst.length){ const per = inst.reduce((s, x) => s + x.per, 0); out.push(['i', `יש ${inst.length} עסקאות בתשלומים פתוחות – ${money(per)} בכל חודש.`, 'לפני עסקה חדשה בתשלומים, כדאי לחכות שאחת מהן תסתיים.']); }
+  if (inst.length){ const per = inst.reduce((s, x) => s + x.per, 0); out.push(['i', `יש ${inst.length} עסקאות בתשלומים פתוחות – ${money(per)} בכל חודש.`, 'לפני עסקה חדשה בתשלומים, כדאי לחכות שאחת מהן תסתיים.', 'inst']); }
   // 5. מזומן
-  if ((st.byCat.cash || 0) > 1000) out.push(['i', `נמשכו ${money(st.byCat.cash)} במזומן.`, 'מזומן קשה לעקוב – כדאי לרשום על מה הוא הולך.']);
+  if ((st.byCat.cash || 0) > 1000) out.push(['i', `נמשכו ${money(st.byCat.cash)} במזומן.`, 'מזומן קשה לעקוב – כדאי לרשום על מה הוא הולך.', 'cat:cash']);
   if (key === nowKey()) out.push(...cardAlerts());
   if (!out.length && st.txs.length) out.push(['g', 'אין חריגות מיוחדות בחודש הזה.', 'ממשיכים ככה!']);
   return out;
@@ -1771,7 +1783,7 @@ function renderHome(){
     ${maaserHomeHtml()}
     ${tzedakaHomeHtml()}
     ${cardsHomeHtml()}
-    <div class="card"><h3>תובנות לחודש</h3>${al.map(([t, a, s]) => `<div class="alert ${t}"><div class="ic">${ICON[t === 'g' ? 'ok' : t === 'i' ? 'info' : 'warn']}</div><div>${esc(a)}${s ? `<small>${esc(s)}</small>` : ''}</div></div>`).join('')}</div>
+    <div class="card"><h3>תובנות לחודש</h3>${al.map(([t, a, s, act]) => `<div class="alert ${t}"${act ? ` data-al="${esc(act)}" style="cursor:pointer"` : ''}><div class="ic">${ICON[t === 'g' ? 'ok' : t === 'i' ? 'info' : 'warn']}</div><div style="flex:1">${esc(a)}${s ? `<small>${esc(s)}</small>` : ''}${act ? '<small style="color:#2f6fa3;font-weight:700;margin-top:4px">לפרטים ›</small>' : ''}</div></div>`).join('')}</div>
     <div class="card"><h3>לאן הולך הכסף <span class="r">${st.txs.length} תנועות</span></h3>
       ${cats.length ? cats.map(([c, v]) => `<div class="catrow" data-cat="${c}"><span class="nm"><span class="dot" style="background:${CATMAP[c].color}"></span> ${CATMAP[c].name}</span><span class="tr"><i style="width:${Math.max(2, v / maxC * 100)}%;background:${CATMAP[c].color}"></i></span><span class="v">${money(v)}</span></div>`).join('') : '<div class="empty">אין עדיין תנועות בחודש הזה</div>'}
     </div>
@@ -1822,6 +1834,11 @@ function bindHome(el){
   el.querySelectorAll('[data-acct]').forEach(r => r.onclick = () => editAcct(r.dataset.acct));
   el.querySelectorAll('[data-cat]').forEach(r => r.onclick = () => { txFilter = {cat: r.dataset.cat, key: curKey, q: ''}; show('tx'); });
   el.querySelectorAll('[data-stat]').forEach(d => d.onclick = () => statDetail(d.dataset.stat, curKey));
+  el.querySelectorAll('[data-al]').forEach(d => d.onclick = () => { const a = d.dataset.al;
+    if (a === 'bank'){ const h = el.querySelector('#heroCalc'); if (h) h.click(); }
+    else if (a === 'inst') instDetail();
+    else if (a.startsWith('cat:')){ txFilter = {cat: a.slice(4), key: curKey, q: '', src: ''}; show('tx'); }
+    else if (a.startsWith('card:')){ const c = allCards().find(x => x.id === a.slice(5)); txFilter = {cat: '', key: 'all', q: c && c.card4 ? '' : '', src: 'card'}; show('tx'); } });
   el.querySelectorAll('[data-go]').forEach(r => r.onclick = () => r.dataset.go === 'imp' ? openImport() : r.dataset.go === 'wz' ? openWizard() : show('ins'));
 }
 
