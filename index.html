@@ -159,7 +159,7 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '2.3';
+const VERSION = '2.4';
 const WHATSNEW = [
   'כמה חשבונות בנק: יתרה ומסגרת לכל חשבון, סה"כ בכל החשבונות, וזיהוי העברות בין החשבונות שלכם',
   'מסגרות כרטיסי האשראי: כמה תפוס, כמה פנוי, תשלומים עתידיים והחיוב הקרוב – עם התראה לפני התקרה',
@@ -498,6 +498,7 @@ const AI_PROMPT = `זה מסמך כספי ישראלי: דף חשבון בנק, 
 אם בצילום אין שנה בתאריך – השתמש בשנה האחרונה כך שהתאריך לא יהיה אחרי היום (${new Date().toLocaleDateString('he-IL')}). "היום"/"אתמול" – לפי התאריך של היום.
 אם הצילומים מגיעים ממקורות שונים (למשל בנק וכרטיס), סמן בכל שורה "source" משלה (bank/max/cal/isra/card). התעלם מכפתורים, פרסומות ותפריטים.
 אם התמונות/הקבצים כוללים כמה מסמכים מסוגים שונים (למשל צילום משכנתא + צילום הלוואה + צילום תנועות בנק) – החזר {"documents":[...]} כשכל איבר הוא אחד מהמבנים למעלה עם doc_type משלו. כל הלוואה או מסלול-הלוואה נפרד = איבר loan נפרד; משכנתא עם כמה מסלולים = איבר loan אחד עם tracks.
+balance הוא אך ורק יתרת העו"ש ("היתרה שלך" / "יתרה בחשבון") – לא יתרת הלוואה, לא מסגרת, לא "יתרה לניצול" ולא סכום עסקה. frame רק אם כתוב במפורש "מסגרת". אל תמציא תאריך עתידי.
 אם בצילום רואים רק את יתרת החשבון (בלי רשימת תנועות) – החזר doc_type statement עם rows ריק, balance = היתרה (מינוס עם סימן -), frame אם מופיעה מסגרת, ו-balance_date = התאריך שמופיע או היום.`;
 async function filePart(file){
   let blob = file, mime = file.type || (/\.pdf$/i.test(file.name) ? 'application/pdf' : 'image/jpeg');
@@ -621,7 +622,7 @@ async function processFiles(files){
       if (u.length > 1) f._label = label;
       if ((r.loan || (r.loans || []).length || (r.payslips || []).length) && !r.tables.length && r.balance == null) continue;
       if (r.frame) frame = r.frame;
-      if (r.balance != null && isFinite(+parseNum(r.balance))) balInfo = {balance: +parseNum(r.balance), balDate: r.balDate || ymd(new Date()), bank: r.bank || ''};
+      if (r.balance != null && isFinite(+parseNum(r.balance))){ let bd = r.balDate || ymd(new Date()); if (bd > ymd(new Date())) bd = ymd(new Date()); balInfo = {balance: +parseNum(r.balance), balDate: bd, bank: r.bank || ''}; }
       for (const t of r.tables) res.push(Object.assign(t, {file: f._label || f.name}));
       if (!r.tables.length && r.balance == null) res.push({file: f._label || f.name, err: 'notable'});
     } catch(err){
@@ -644,7 +645,7 @@ function reviewImport(res, frame, balInfo){
   const errTx = {nokey: 'כדי לקרוא PDF וצילומי מסך צריך מפתח Gemini (חינמי)', notable: 'לא מצאתי בקובץ טבלת תנועות', read: 'לא הצלחתי לקרוא את הקובץ', xlsx: 'רכיב קריאת האקסל לא נטען – בדקו אינטרנט'};
   const total = groups.reduce((s, g) => s + g.fresh.length, 0);
   const bankRows = groups.filter(g => g.t.src === 'bank').flatMap(g => g.tx).filter(x => x.bal != null).sort((a, b) => a.d < b.d ? -1 : 1);
-  const lastBal = balInfo || (bankRows.length ? {balance: bankRows[bankRows.length - 1].bal, balDate: bankRows[bankRows.length - 1].d} : null);
+  const lastBal = balInfo || (bankRows.length ? {balance: bankRows[bankRows.length - 1].bal, balDate: bankRows[bankRows.length - 1].d > ymd(new Date()) ? ymd(new Date()) : bankRows[bankRows.length - 1].d} : null);
   const hasBank = groups.some(g => g.t.src === 'bank') || !!balInfo;
   const html = groups.map((g, gi) => {
     const ds = g.tx.map(x => x.d).sort();
@@ -666,7 +667,7 @@ function reviewImport(res, frame, balInfo){
       <div style="display:flex;gap:6px"><input class="in" id="riKey" placeholder="AIza..." style="direction:ltr;flex:1"><button class="btn" id="riPaste">הדבקה</button></div>
       <button class="btn p" id="riKeyGo" style="width:100%;margin-top:8px">שמירה וקריאת הקבצים</button></div>` : '');
   modal(`<div class="sb"><h3>${total ? `נמצאו ${total} תנועות חדשות` : balInfo ? 'עדכון יתרה מהצילום' : 'אין תנועות חדשות לייבוא'}</h3>
-    ${!total && balInfo ? `<div class="hero" style="padding:14px;margin-bottom:6px"><div class="lbl">היתרה שזוהתה${balInfo.balDate ? ' · ' + fmtD(balInfo.balDate) : ''}</div><div class="big${balInfo.balance < 0 ? ' neg' : ''}" style="font-size:32px">${money(balInfo.balance)}</div>${(() => { const a0 = allAccts().find(a => balInfo.bank && a.bank === balInfo.bank) || K.acct; return a0.balance != null ? `<div class="sm">לפני: ${money(a0.balance)} · שינוי ${money(balInfo.balance - a0.balance, true)}</div>` : ''; })()}</div>` : ''}
+    ${!total && balInfo ? `<div class="hero" style="padding:14px;margin-bottom:6px"><div class="lbl">היתרה שזוהתה${balInfo.balDate ? ' · ' + fmtD(balInfo.balDate) : ''}</div><div class="big${balInfo.balance < 0 ? ' neg' : ''}" style="font-size:32px">${money(balInfo.balance)}</div>${(() => { const a0 = allAccts().find(a => balInfo.bank && a.bank === balInfo.bank) || K.acct; return a0.balance != null ? `<div class="sm">לפני: ${money(a0.balance)} · שינוי ${money(balInfo.balance - a0.balance, true)}</div>${Math.abs(balInfo.balance - a0.balance) > Math.max(3000, Math.abs(a0.balance) * 0.4) ? '<div class="sm" style="background:rgba(255,255,255,.18);border-radius:8px;padding:6px 8px;margin-top:6px"><b>שינוי גדול</b> – בדקו שזו באמת יתרת העו"ש ולא מספר אחר מהמסך. אפשר לתקן בשדה למטה.</div>' : ''}` : ''; })()}</div>` : ''}
     ${html || (balInfo ? '' : '<p>לא נמצאו קבצים מתאימים.</p>')}
     ${hasBank ? (() => { const det = (groups.find(g => g.t.src === 'bank' && g.t.bank) || {t: {}}).t.bank || (balInfo && balInfo.bank) || '';
       const match = allAccts().find(a => det && a.bank === det) || (!K.acct.bank || !det ? K.acct : null);
@@ -937,7 +938,7 @@ function editAcct(id){
     </div><div class="sf"><div class="btns">${!isNew && a.id !== 'main' ? '<button class="btn r" id="acDel">הסרה</button>' : ''}<button class="btn" data-close>ביטול</button><button class="btn p" id="acGo">שמירה</button></div></div>`, ov => {
     ov.querySelector('#acGo').onclick = () => {
       a.bank = ov.querySelector('#acB').value; a.name = ov.querySelector('#acN').value.trim();
-      const b = parseNum(ov.querySelector('#acBal').value); if (b != null && b !== a.balance){ a.balance = b; a.balDate = ymd(new Date()); }
+      const b = parseNum(ov.querySelector('#acBal').value); if (b != null){ if (b !== a.balance || !a.balDate || a.balDate > ymd(new Date())) a.balDate = ymd(new Date()); a.balance = b; }
       a.frame = Math.abs(parseNum(ov.querySelector('#acF').value) || 0); a.mt = Date.now();
       if (isNew){ K.accts = K.accts || []; K.accts.push(a); }
       save(); closeModal(); renderAll(); toast('נשמר');
