@@ -161,7 +161,7 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '4.9';
+const VERSION = '5.0';
 const WHATSNEW = [
   'מסך הבית אומר כמה מותר לבזבז עד סוף המחזור בלי לחרוג – או כמה חסר',
   'יעד חודשי להקטנת המינוס: נשמר בצד לפני שמחשבים כמה מותר לבזבז, עם הערכה מתי המינוס ייסגר',
@@ -346,6 +346,16 @@ function cycleRange(key){
   const [y, m] = key.split('-').map(Number);
   const s = new Date(y, m - 1, cd), e = new Date(y, m, cd - 1);
   return {s, e, label: cd === 1 ? `${HEB_M[m - 1]} ${y}` : `${cd}/${m} – ${e.getDate()}/${e.getMonth() + 1}`};
+}
+// חיוב גדול (משכנתא/אשראי) שיורד ביום תחילת החודש או יום-יומיים אחריו – בגלל שבת/חג הוא זז מיום החיוב הרגיל –
+// שייך לחודש שהסתיים, לא לחודש החדש
+function txCycle(t){
+  const k = cycleOf(t.d);
+  if (t.src === 'bank' && t.amt < 0 && (t.cat === 'loan' || t.cat === 'cardpay' && !/דביט|מיידי/.test(t.desc))){
+    const cd = Math.min(28, Math.max(1, +K.cfg.cycleDay || 1)), day = +t.d.slice(8);
+    if (cd > 1 && day >= cd && day <= cd + 2) return shiftKey(k, -1);
+  }
+  return k;
 }
 function shiftKey(key, n){ let [y, m] = key.split('-').map(Number); m += n; while (m < 1){ m += 12; y--; } while (m > 12){ m -= 12; y++; } return y + '-' + pad(m); }
 
@@ -1169,13 +1179,13 @@ function varHistory(match){
   if (!hits.length) return null;
   const srcs = new Set(hits.map(t => t.src)), cur = cycleOf(ymd(new Date()));
   // החודשים שיש עליהם נתונים מאותו מקור (גם חודשים בלי חיוב נספרים – כך חיוב דו־חודשי מתחלק נכון)
-  let months = [...new Set(K.tx.filter(t => srcs.has(t.src) && !t.manual).map(t => cycleOf(t.d)))].sort();
+  let months = [...new Set(K.tx.filter(t => srcs.has(t.src) && !t.manual).map(t => txCycle(t)))].sort();
   const full = months.filter(m => m < cur); if (full.length) months = full;
   months = months.slice(-6);
-  const inWin = hits.filter(t => months.includes(cycleOf(t.d))).sort((a, b) => a.d < b.d ? -1 : 1);
+  const inWin = hits.filter(t => months.includes(txCycle(t))).sort((a, b) => a.d < b.d ? -1 : 1);
   if (!inWin.length) return null;
   const amts = inWin.map(t => -t.amt), total = amts.reduce((a, b) => a + b, 0), mn = Math.min(...amts), mx = Math.max(...amts);
-  const hitMonths = new Set(inWin.map(t => cycleOf(t.d))).size;
+  const hitMonths = new Set(inWin.map(t => txCycle(t))).size;
   const fixed = inWin.length >= 2 && mx - mn <= Math.max(3, mx * 0.05) && hitMonths >= months.length - 1;
   const list = inWin.slice().sort((a, b) => a.d < b.d ? -1 : 1).map(t => `${+t.d.slice(8)}/${+t.d.slice(5, 7)}: ${money(-t.amt)}`).join(' · ');
   return {list, n: inWin.length, months: months.length, hitMonths, avg: Math.round(total / months.length * 100) / 100, last: amts[amts.length - 1], mn, mx, fixed};
@@ -1408,7 +1418,7 @@ function fmatch(desc, m){ if (!m) return false; const d = normDesc(desc); return
 function fixedMatch(t){ return K.fixed.find(f => f.type === 'out' && fmatch(t.desc, f.match)); }
 function monthStats(key){
   const cdm = cardDetailMonths();
-  const txs = K.tx.filter(t => cycleOf(t.d) === key);
+  const txs = K.tx.filter(t => txCycle(t) === key);
   let inc = 0, spend = 0, fixedSpent = 0; const byCat = {}, byMerch = {};
   let hasBank = false;
   for (const t of txs){
@@ -1437,7 +1447,7 @@ function monthStats(key){
   }
   return {key, txs, inc, spend: Math.max(0, spend), fixedSpent, byCat, byMerch, net: inc - Math.max(0, spend), hasBank, est};
 }
-function monthsWithData(){ return [...new Set(K.tx.map(t => cycleOf(t.d)))].sort(); }
+function monthsWithData(){ return [...new Set(K.tx.map(t => txCycle(t)))].sort(); }
 function fixedTotals(){
   const ls = K.loans || [], hasM = ls.some(l => l.kind === 'mortgage'), hasL = ls.some(l => l.kind !== 'mortgage');
   let inc = 0, out = 0, cashInc = 0, cashOut = 0;
@@ -1562,7 +1572,7 @@ function linkIncome(id, key){
 // פירוט בלחיצה על הכנסות / הוצאות / קבועות שעוד ירדו
 function statDetail(kind, key){
   const b = budgetFor(key), st = b.st, r = cycleRange(key), cdm = cardDetailMonths();
-  const txs = K.tx.filter(t => cycleOf(t.d) === key);
+  const txs = K.tx.filter(t => txCycle(t) === key);
   const line = (name, val, extra, attr) => `<div class="row" ${attr || ''} style="${attr ? 'cursor:pointer' : ''}"><div class="tx2">${esc(name)}${extra ? `<small>${extra}</small>` : ''}</div><b>${money(val)}</b>${attr ? '<span style="color:#9aa8b6;margin-inline-start:6px">›</span>' : ''}</div>`;
   let title = '', body = '';
   if (kind === 'out'){
@@ -1603,15 +1613,15 @@ function statDetail(kind, key){
 // התמונה בבנק: כמה מקום יש עד המסגרת בסוף החודש – אחרי חיובי אשראי שעוד ירדו, הכנסות וקבועות שעוד יבואו
 // מה עוד יירד החודש: קבועות שלא ירדו (עם/בלי מזומן) + משכנתא והלוואות לפי מה שיורד בפועל
 function leftPicture(key){
-  const cyc = K.tx.filter(t => cycleOf(t.d) === key && t.amt < 0);
+  const cyc = K.tx.filter(t => txCycle(t) === key && t.amt < 0);
   const ls = K.loans || [], hasLoans = ls.length > 0;
   const open = K.fixed.filter(f => f.type === 'out' && !['mort','loan','car'].includes(f.wz) && (f.cash || !cyc.some(t => fmatch(t.desc, f.match))));
   const nonLoanBank = open.filter(f => !f.cash).reduce((a, f) => a + (+f.amount || 0), 0), nonLoanAll = open.reduce((a, f) => a + (+f.amount || 0), 0);
   // הלוואות ומשכנתא: הגבוה מבין מה שהוגדר לבין מה שיורד מהבנק בממוצע (כל התשלום יוצא מהחשבון, גם אם שותף מחזיר חלק)
   const defined = hasLoans ? ls.reduce((a, l) => a + (+l.monthly || myMonthly(l)), 0) : K.fixed.filter(f => f.type === 'out' && ['mort','loan','car'].includes(f.wz)).reduce((a, f) => a + (+f.amount || 0), 0);
-  const prev = [...new Set(K.tx.filter(t => t.src === 'bank').map(t => cycleOf(t.d)))].filter(k => k < key).sort().slice(-3);
-  const fullPrev = prev.filter(k => K.tx.some(t => t.src === 'bank' && cycleOf(t.d) === k && dayDiff(t.d, ymd(cycleRange(k).s)) <= 5) && K.tx.some(t => t.src === 'bank' && cycleOf(t.d) === k && dayDiff(ymd(cycleRange(k).e), t.d) <= 5));
-  const bankLoan = fullPrev.length ? fullPrev.map(k => -K.tx.filter(t => t.src === 'bank' && t.cat === 'loan' && t.amt < 0 && cycleOf(t.d) === k).reduce((a, t) => a + t.amt, 0)).reduce((a, b) => a + b, 0) / fullPrev.length : 0;
+  const prev = [...new Set(K.tx.filter(t => t.src === 'bank').map(t => txCycle(t)))].filter(k => k < key).sort().slice(-3);
+  const fullPrev = prev.filter(k => K.tx.some(t => t.src === 'bank' && txCycle(t) === k && dayDiff(t.d, ymd(cycleRange(k).s)) <= 5) && K.tx.some(t => t.src === 'bank' && txCycle(t) === k && dayDiff(ymd(cycleRange(k).e), t.d) <= 5));
+  const bankLoan = fullPrev.length ? fullPrev.map(k => -K.tx.filter(t => t.src === 'bank' && t.cat === 'loan' && t.amt < 0 && txCycle(t) === k).reduce((a, t) => a + t.amt, 0)).reduce((a, b) => a + b, 0) / fullPrev.length : 0;
   const loanPaid = -cyc.filter(t => t.cat === 'loan').reduce((a, t) => a + t.amt, 0);
   const loanLeft = Math.max(0, Math.max(defined, bankLoan) - loanPaid);
   return {nonLoanBank, nonLoanAll, loanLeft, all: nonLoanAll + loanLeft};
@@ -1630,7 +1640,7 @@ function cashOutlook(key){
     const late = t.chg ? t.chg > balDate : debitIss.has(t.src) ? t.d >= back(balDate) : (t.pend || t.manual ? t.d >= back(balDate) || t.pend : t.d > balDate);
     if (late) cards += t.amt;
   }
-  const txs = K.tx.filter(t => cycleOf(t.d) === key && t.amt > 0);
+  const txs = K.tx.filter(t => txCycle(t) === key && t.amt > 0);
   const gotIt = f => txs.some(t => fmatch(t.desc, f.match || mkey(f.name).split(' ')[0]));
   const incList = K.fixed.filter(f => f.type === 'in' && !f.cash && !gotIt(f));
   const bf = budgetFor(key), stInc = bf.st.inc + bf.fx.cashInc;
@@ -1643,11 +1653,11 @@ function cashOutlook(key){
 }
 // ממוצע ההכנסות שנכנסו בפועל ב־3 החודשים המלאים האחרונים (בלי העברות/ביט חד־פעמיים)
 function incHistory(key){
-  const full = [...new Set(K.tx.filter(t => t.src === 'bank').map(t => cycleOf(t.d)))].filter(k => k < key).sort();
+  const full = [...new Set(K.tx.filter(t => t.src === 'bank').map(t => txCycle(t)))].filter(k => k < key).sort();
   // חודש נחשב מלא רק אם יש תנועות בנק מתחילתו
-  const ok = full.filter(k => K.tx.some(t => t.src === 'bank' && cycleOf(t.d) === k && dayDiff(t.d, ymd(cycleRange(k).s)) <= 5)).slice(-3);
+  const ok = full.filter(k => K.tx.some(t => t.src === 'bank' && txCycle(t) === k && dayDiff(t.d, ymd(cycleRange(k).s)) <= 5)).slice(-3);
   if (ok.length < 2) return null;
-  const sums = ok.map(k => K.tx.filter(t => cycleOf(t.d) === k && t.amt > 0 && (t.src === 'bank' || t.manual) && !['save','cardpay','internal','partner','transfer'].includes(t.cat)).reduce((a, t) => a + t.amt, 0));
+  const sums = ok.map(k => K.tx.filter(t => txCycle(t) === k && t.amt > 0 && (t.src === 'bank' || t.manual) && !['save','cardpay','internal','partner','transfer'].includes(t.cat)).reduce((a, t) => a + t.amt, 0));
   return {avg: Math.round(sums.reduce((a, b) => a + b, 0) / sums.length), months: ok.length};
 }
 function budgetFor(key){
@@ -2090,7 +2100,7 @@ function renderTx(){
   const months = monthsWithData().reverse();
   if (!txFilter.key && months.length) txFilter.key = months.includes(nowKey()) ? nowKey() : months[0];
   const q = (txFilter.q || '').trim();
-  let list = K.tx.filter(t => (!txFilter.key || txFilter.key === 'all' || cycleOf(t.d) === txFilter.key) && (!txFilter.cat || t.cat === txFilter.cat) && (!txFilter.src || (txFilter.src === 'card' ? t.src !== 'bank' : t.src === txFilter.src)) && (!q || t.desc.includes(q) || String(Math.abs(t.amt)).includes(q)));
+  let list = K.tx.filter(t => (!txFilter.key || txFilter.key === 'all' || txCycle(t) === txFilter.key) && (!txFilter.cat || t.cat === txFilter.cat) && (!txFilter.src || (txFilter.src === 'card' ? t.src !== 'bank' : t.src === txFilter.src)) && (!q || t.desc.includes(q) || String(Math.abs(t.amt)).includes(q)));
   list.sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : 0);
   const cdm = cardDetailMonths();
   const sum = list.reduce((s, t) => s + (isSpend(t, cdm) ? t.amt : t.amt > 0 ? t.amt : 0), 0);
@@ -2170,7 +2180,7 @@ function renderIns(){
   const catList = Object.entries(catTot).sort((a, b) => b[1] - a[1]);
   // לפי מקור וכרטיס
   const cdm = cardDetailMonths(), keys = new Set(months), bySrc = {};
-  for (const t of K.tx){ if (!keys.has(cycleOf(t.d)) || !isSpend(t, cdm)) continue; const k = t.src === 'bank' ? 'בנק (חיובים ישירים)' : (SRC_NAME[t.src] || 'כרטיס') + (t.card4 ? ' ' + t.card4 : ''); bySrc[k] = (bySrc[k] || 0) - t.amt; }
+  for (const t of K.tx){ if (!keys.has(txCycle(t)) || !isSpend(t, cdm)) continue; const k = t.src === 'bank' ? 'בנק (חיובים ישירים)' : (SRC_NAME[t.src] || 'כרטיס') + (t.card4 ? ' ' + t.card4 : ''); bySrc[k] = (bySrc[k] || 0) - t.amt; }
   const srcList = Object.entries(bySrc).sort((a, b) => b[1] - a[1]);
   const rec = recurring(), inst = installments();
   const recSum = rec.reduce((s, r) => s + r.avg, 0), instSum = inst.reduce((s, x) => s + x.per, 0);
@@ -2180,7 +2190,7 @@ function renderIns(){
   else if (avgInc) tips.push(['g', `בממוצע נשארים ${money(avgNet)} בחודש.`, `מומלץ להעביר כבר ביום המשכורת ${money(Math.max(avgNet * 0.6, avgInc * (+K.goal.savePct || 10) / 100))} לחיסכון – לפני שהכסף "נעלם".`]);
   if (P.goal === 'minus' && K.acct.balance < 0){ const m = avgNet > 0 ? Math.ceil(-K.acct.balance / (avgNet * 0.8)) : null; tips.push(['i', `יעד: לצאת מהמינוס (${money(-K.acct.balance)}).`, m ? `אם מעבירים כל חודש ${money(avgNet * 0.8)} לכיסוי – יוצאים מהמינוס בעוד כ־${m} חודשים.` : 'כרגע ההוצאות גבוהות מההכנסות, ולכן המינוס רק יגדל. צריך לקצץ קודם.']); }
   if ((P.goal === 'emerg' || P.goal === 'target') && P.goalAmt && avgNet > 0) tips.push(['i', `יעד חיסכון: ${money(P.goalAmt)}.`, `בקצב של ${money(avgNet * 0.6)} בחודש – מגיעים ליעד בעוד כ־${Math.ceil(P.goalAmt / (avgNet * 0.6))} חודשים.`]);
-  if (P.maaser && avgInc){ const msum = K.tx.filter(t => months.includes(cycleOf(t.d)) && isMaaser(t)).reduce((a, t) => a - t.amt, 0); const ch = msum / Math.max(1, months.length), due = avgInc * (P.maaserPct || 10) / 100; tips.push([ch >= due * 0.95 ? 'g' : 'i', `${P.maaserPct === 20 ? 'חומש' : 'מעשר כספים'}: כ־${money(due)} בחודש.`, ch >= due * 0.95 ? `מה שסומן למעשרות (${money(ch)} בחודש) כבר מכסה את זה.` : `סומנו למעשרות ${money(ch)} בחודש בממוצע – חסרים כ־${money(due - ch)} (ייתכן שחלק ניתן במזומן).`]); }
+  if (P.maaser && avgInc){ const msum = K.tx.filter(t => months.includes(txCycle(t)) && isMaaser(t)).reduce((a, t) => a - t.amt, 0); const ch = msum / Math.max(1, months.length), due = avgInc * (P.maaserPct || 10) / 100; tips.push([ch >= due * 0.95 ? 'g' : 'i', `${P.maaserPct === 20 ? 'חומש' : 'מעשר כספים'}: כ־${money(due)} בחודש.`, ch >= due * 0.95 ? `מה שסומן למעשרות (${money(ch)} בחודש) כבר מכסה את זה.` : `סומנו למעשרות ${money(ch)} בחודש בממוצע – חסרים כ־${money(due - ch)} (ייתכן שחלק ניתן במזומן).`]); }
   const food = catAvg.food || 0, sup = catAvg.super || 0, ppl = (+P.adults || 0) + (+P.kids || 0);
   if (sup && ppl) tips.push(['i', `סופר ומכולת: ${money(sup)} בחודש – כ־${money(sup / ppl)} לנפש.`, 'השוואת מחירים וקנייה מרוכזת פעם בשבוע (עם סל חכם) חוסכות בדרך כלל 10%–15%.']);
   if (food > 300 && food > sup * 0.3) tips.push(['w', `אוכל בחוץ ומשלוחים: ${money(food)} בחודש בממוצע.`, `הורדה של חצי חוסכת ${money(food / 2 * 12)} בשנה.`]);
