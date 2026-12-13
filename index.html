@@ -157,8 +157,9 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '1.5';
+const VERSION = '1.6';
 const WHATSNEW = [
+  'הוספת תנועה ידנית – הפקדה, הכנסה או הוצאה במזומן, עם עדכון היתרה בבנק',
   'קריאת צילומי מסך מאפליקציות הבנק ומקס/כאל – כמה צילומים יחד, בלי כפילויות',
   'הלוואות ומשכנתא: מעלים מסמך או לוח סילוקין – והמערכת שואבת יתרה, תשלום חודשי, ריבית ומסלולים',
   'תלוש משכורת – עדכון ההכנסה אוטומטית',
@@ -648,6 +649,7 @@ function reviewImport(res, frame, balInfo){
     }
     const go = ov.querySelector('#riGo'); if (go) go.onclick = () => {
       const all = groups.flatMap(g => g.fresh);
+      const repl = replaceManual(all);
       K.tx = K.tx.concat(all);
       K.imports.push({id: impId, date: ymd(new Date()), files: groups.map(g => g.t.file).join(', '), n: all.length, src: [...new Set(groups.map(g => g.t.src))].join(',')});
       if (hasBank){
@@ -658,7 +660,7 @@ function reviewImport(res, frame, balInfo){
       }
       K.onb.imported = true;
       save(); closeModal(); renderAll(); show('home');
-      toast(`יובאו ${all.length} תנועות`);
+      toast(`יובאו ${all.length} תנועות` + (repl ? ` · ${repl} ידניות הוחלפו בשורות מהבנק` : ''));
       if (pendingDocs){ const d = pendingDocs; pendingDocs = null; setTimeout(() => reviewDocs(d), 400); }
     };
   });
@@ -775,7 +777,7 @@ function monthStats(key){
   let hasBank = false;
   for (const t of txs){
     if (t.src === 'bank') hasBank = true;
-    if (t.amt > 0 && t.src === 'bank' && !['save','cardpay'].includes(t.cat)) inc += t.amt;
+    if (t.amt > 0 && (t.src === 'bank' || t.manual) && !['save','cardpay'].includes(t.cat)){ inc += t.amt; continue; }
     if (t.amt > 0 && t.src !== 'bank'){ const v = Math.min(t.amt, byCat[t.cat] || t.amt); spend -= t.amt; byCat[t.cat] = (byCat[t.cat] || 0) - t.amt; continue; } // זיכוי בכרטיס
     if (isSpend(t, cdm)){
       const v = -t.amt; spend += v; byCat[t.cat] = (byCat[t.cat] || 0) + v;
@@ -1034,6 +1036,42 @@ function wzSave(){
   curKey = null; save();
 }
 
+/* ---------- תנועה ידנית ---------- */
+function addManual(){
+  let type = 'in';
+  const draw = () => modal(`<div class="sb"><h3>תנועה ידנית</h3>
+    <div class="seg" id="mtT"><button data-t="in" class="${type === 'in' ? 'on' : ''}">הכנסה / הפקדה</button><button data-t="out" class="${type === 'out' ? 'on' : ''}">הוצאה</button></div>
+    <label class="f">סכום (₪)</label><input class="in" id="mtA" inputmode="decimal" style="direction:ltr">
+    <label class="f">תיאור</label><input class="in" id="mtD" placeholder="${type === 'in' ? 'למשל: הפקדת מזומן, מתנה, החזר' : 'למשל: שוק, מונית במזומן'}">
+    <label class="f">תאריך</label><input class="in" id="mtDt" type="date" value="${ymd(new Date())}" style="direction:ltr">
+    <label class="f">קטגוריה</label><select class="in" id="mtC">${CATS.filter(([c]) => type === 'in' ? INCOME_CATS.concat(['transfer','save']).includes(c) : !INCOME_CATS.includes(c) && c !== 'cardpay').map(([c, n]) => `<option value="${c}"${c === (type === 'in' ? 'incother' : 'other') ? ' selected' : ''}>${n}</option>`).join('')}</select>
+    <label style="display:flex;gap:8px;align-items:center;margin-top:14px;font-size:15px"><input type="checkbox" id="mtB" ${type === 'in' ? 'checked' : ''}> ${type === 'in' ? 'הכסף נכנס לחשבון הבנק (מעדכן את היתרה)' : 'שולם מחשבון הבנק (מעדכן את היתרה)'}</label>
+    <small style="color:#6a7a8c;display:block;margin-top:6px;line-height:1.5">כשתייבאו אחר כך דף בנק שבו מופיעה אותה פעולה – התנועה הידנית תוחלף אוטומטית בשורה מהבנק, בלי כפילות.</small>
+    </div><div class="sf"><div class="btns"><button class="btn" data-close>ביטול</button><button class="btn p" id="mtGo" style="flex:2">שמירה</button></div></div>`, ov => {
+    ov.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { type = b.dataset.t; closeModal(true); draw(); });
+    ov.querySelector('#mtGo').onclick = () => {
+      const a = Math.abs(parseNum(ov.querySelector('#mtA').value) || 0); if (!a) return toast('צריך סכום');
+      const d = ov.querySelector('#mtDt').value || ymd(new Date()), bank = ov.querySelector('#mtB').checked;
+      const amt = type === 'in' ? a : -a;
+      const desc = ov.querySelector('#mtD').value.trim() || (type === 'in' ? 'הכנסה ידנית' : 'הוצאה ידנית');
+      K.tx.push({id: 'm' + uid(), d, desc, amt, src: bank ? 'bank' : 'other', manual: true, inBank: bank, cat: ov.querySelector('#mtC').value, note: 'נוסף ידנית', imp: '', mt: Date.now()});
+      if (bank && K.acct.balance != null && (!K.acct.balDate || d >= K.acct.balDate)){ K.acct.balance = Math.round((K.acct.balance + amt) * 100) / 100; K.acct.mt = Date.now(); }
+      save(); closeModal(); renderAll();
+      toast(bank && K.acct.balance != null ? `נשמר · היתרה עכשיו ${money(K.acct.balance)}` : 'נשמר');
+    };
+  });
+  draw();
+}
+// כשמייבאים דף בנק: תנועה ידנית שמופיעה בו (אותו סכום, עד 4 ימים הפרש) מוחלפת בשורה האמיתית
+function replaceManual(fresh){
+  const man = K.tx.filter(t => t.manual && t.inBank); if (!man.length) return 0;
+  let n = 0;
+  for (const f of fresh){ if (f.src !== 'bank') continue;
+    const i = man.findIndex(m => Math.abs(m.amt - f.amt) < 0.01 && Math.abs(new Date(m.d) - new Date(f.d)) <= 4 * 864e5);
+    if (i >= 0){ const m = man.splice(i, 1)[0]; K.tx = K.tx.filter(t => t !== m); K.tomb[m.id] = Date.now(); if (m.cat !== 'incother' && m.cat !== 'other') f.cat = m.cat; n++; } }
+  return n;
+}
+
 /* ---------- תנועות ---------- */
 let txFilter = {cat: '', key: '', q: '', src: ''};
 function renderTx(){
@@ -1045,7 +1083,7 @@ function renderTx(){
   list.sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : 0);
   const cdm = cardDetailMonths();
   const sum = list.reduce((s, t) => s + (isSpend(t, cdm) ? t.amt : t.amt > 0 ? t.amt : 0), 0);
-  el.innerHTML = `<div class="toolbar">
+  el.innerHTML = `<button class="btn p" id="addMan" style="width:100%;margin-bottom:10px">+ הוספת תנועה ידנית (הפקדה, הכנסה, הוצאה במזומן)</button><div class="toolbar">
       <select class="in" id="fM" style="flex:1"><option value="all">כל החודשים</option>${months.map(k => `<option value="${k}"${k === txFilter.key ? ' selected' : ''}>${cycleRange(k).label}</option>`).join('')}</select>
       <select class="in" id="fC" style="flex:1"><option value="">כל הקטגוריות</option>${CATS.map(([id, n]) => `<option value="${id}"${id === txFilter.cat ? ' selected' : ''}>${n}</option>`).join('')}</select>
     </div>
@@ -1058,11 +1096,12 @@ function renderTx(){
   el.querySelector('#fS').onchange = e => { txFilter.src = e.target.value; renderTx(); };
   let qt; el.querySelector('#fQ').oninput = e => { clearTimeout(qt); qt = setTimeout(() => { txFilter.q = e.target.value; renderTx(); const f = $('#fQ'); f.focus(); f.setSelectionRange(f.value.length, f.value.length); }, 350); };
   el.querySelectorAll('[data-tx]').forEach(r => r.onclick = () => editTx(r.dataset.tx));
+  el.querySelector('#addMan').onclick = () => addManual();
 }
 function txRow(t, cdm){
   const c = catOf(t), counted = isSpend(t, cdm) || t.amt > 0;
   return `<div class="tx" data-tx="${t.id}"><div class="m"><div class="d">${esc(t.desc || '(ללא תיאור)')}</div>
-    <div class="s">${fmtD(t.d)} <button class="cchip" style="background:${c.color}">${c.name}</button><span class="src">${SRC_NAME[t.src] || ''}${t.card4 ? ' ' + t.card4 : ''}</span>${t.inst ? `<span class="pill">תשלום ${t.inst[0]}/${t.inst[1]}</span>` : ''}${!counted && t.cat === 'cardpay' ? '<span class="pill">מפורט בכרטיס</span>' : ''}</div></div>
+    <div class="s">${fmtD(t.d)} <button class="cchip" style="background:${c.color}">${c.name}</button><span class="src">${t.manual ? 'ידני' : (SRC_NAME[t.src] || '')}${t.card4 ? ' ' + t.card4 : ''}</span>${t.inst ? `<span class="pill">תשלום ${t.inst[0]}/${t.inst[1]}</span>` : ''}${!counted && t.cat === 'cardpay' ? '<span class="pill">מפורט בכרטיס</span>' : ''}</div></div>
     <div class="a ${t.amt > 0 ? 'pos' : counted ? 'neg' : ''}" style="${counted ? '' : 'color:#9aa8b6'}">${money(t.amt, true)}</div></div>`;
 }
 function editTx(id){
@@ -1084,7 +1123,7 @@ function editTx(id){
       else { t.cat = c; t.mt = now; }
       save(); closeModal(); renderAll(); toast('עודכן' + (all ? ' – המערכת תזכור' : ''));
     });
-    ov.querySelector('#etDel').onclick = () => { if (!confirm('למחוק את התנועה הזאת?')) return; K.tx = K.tx.filter(x => x !== t); K.tomb[t.id] = Date.now(); save(); closeModal(); renderAll(); };
+    ov.querySelector('#etDel').onclick = () => { if (!confirm('למחוק את התנועה הזאת?')) return; if (t.manual && t.inBank && K.acct.balance != null && (!K.acct.balDate || t.d >= K.acct.balDate)){ K.acct.balance = Math.round((K.acct.balance - t.amt) * 100) / 100; K.acct.mt = Date.now(); } K.tx = K.tx.filter(x => x !== t); K.tomb[t.id] = Date.now(); save(); closeModal(); renderAll(); };
   });
 }
 
