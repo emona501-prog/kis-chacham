@@ -163,8 +163,9 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '7.2';
+const VERSION = '7.3';
 const WHATSNEW = [
+  'שיפורים ותיקוני באגים',
   'תנועות אחרונות במסך הבית – לפי ימים (היום, אתמול, שלשום), עם מקור כל תנועה',
   'בתנועה שנרשמה מהתראה אפשר לראות את ההתראה המקורית ומאיזו אפליקציה הגיעה',
   'מזומן שנכנס מעבר למתוכנן נספר כהשלמה לחריגה באשראי. "הפקדתי 800 מזומן בבנק" נרשם כהעברה ולא כהכנסה כפולה',
@@ -2220,17 +2221,19 @@ async function qParseAI(text, parts){
 }
 // הודעת SMS / התראה מחברת האשראי ("אושרה עסקה בכרטיס המסתיים ב-9329 בסך 64.00 ש"ח ב-מכולת…")
 // התראה מהארנק (Google Wallet / Samsung) או מאפליקציית הכרטיס – מגיעה מאפליקציית האנדרואיד
+// סימני כיוון נסתרים (RLM/LRM וכו') שאנדרואיד מכניס סביב סכומים ו־₪ – מפריעים לזיהוי
+const unBidi = s => String(s || '').replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF\u00AD]/g, '').replace(/\u00A0/g, ' ');
 function notifParse(n){
-  const title = String(n.title || '').trim(), text = String(n.text || '').trim(), all = title + ' ' + text;
+  const title = unBidi(n.title).trim(), text = unBidi(n.text).trim(), all = title + ' ' + text;
   // Google Pay מציג לפעמים את ההתראה דרך "שירותי Google Play" (com.google.android.gms) ולא מהארנק עצמו
   const wallet = /wallet|spay|google\.android\.gms|paisa|walletnfc/i.test(n.pkg || '');
   if (!wallet){ const r = smsParse(all); if (r){ r.d = n.time ? ymd(new Date(n.time)) : r.d; return r; } if (!/(?:•|\*|·){2,}\s*\d{4}|Max|מקס|כאל|Visa|ויזה|Mastercard|מאסטרקארד|ארנק|Wallet/i.test(all)) return null; }
   if (/נדח|סורב|declin|failed|נכשל/i.test(all)) return null;
-  const am = all.match(/(?:₪|ILS|NIS)\s*([\d,]+(?:\.\d+)?)/) || all.match(/([\d,]+(?:\.\d+)?)\s*(?:₪|ש"ח|ש״ח|ILS|NIS)/);
+  const am = all.match(/(?:₪|ILS|NIS)\s*([\d,]+(?:\.\d+)?)/) || all.match(/([\d,]+(?:\.\d+)?)\s*(?:₪|ש"ח|ש״ח|ILS|NIS)/) || (wallet && all.match(/(?:^|\s)(\d{1,5}[.,]\d{2})(?!\d)/));
   if (!am) return null;
   const amt = parseNum(am[1]); if (!amt) return null;
   const c4 = (all.match(/(?:•|\*|·){2,}\s*(\d{4})/) || all.match(/\b(\d{4})\b(?!\.)/) || [])[1] || '';
-  let desc = /wallet|ארנק|google|גוגל|samsung|סמסונג/i.test(title) || !title ? (text.replace(am[0], '').replace(/(?:•|\*|·){2,}\s*\d{4}/, '').replace(/באמצעות|עם|with|via|Max|מקס|כאל|Visa|ויזה|Mastercard/gi, '').trim() || 'קנייה בארנק') : title;
+  let desc = /wallet|ארנק|google|גוגל|samsung|סמסונג/i.test(title) || !title ? (text.replace(am[0], '').replace(/(?:•|\*|·){2,}\s*\d{4}/, '').replace(/עסקה בסך|בסך|בכרטיס.*$|באמצעות|עם|with|via|Max|מקס|כאל|Visa|ויזה|Mastercard/gi, '').trim() || 'קנייה בארנק') : title;
   desc = normDesc(desc).slice(0, 40);
   const refund = /זיכוי|החזר|refund/i.test(all);
   return {desc, amt: refund ? amt : -amt, d: n.time ? ymd(new Date(n.time)) : ymd(new Date()), pay: 'card', card4: c4, cat: categorize(desc, refund ? amt : -amt, '', 'card')};
@@ -2262,6 +2265,8 @@ window.kisNativeTick = function(){
   try { localStorage.setItem('kis_ntick', Date.now()); } catch(_) {}
   if (!window.KisNative || !K) return;
   let list = []; try { list = JSON.parse(KisNative.pending() || '[]'); } catch(_) { return; }
+  // התראות שלא זוהו בעבר – מנסים שוב (אחרי שיפור בזיהוי)
+  const old = nlogGet(); if (old.length){ localStorage.removeItem('kis_nlog'); list = old.concat(list); }
   if (!list.length) return;
   const seen = new Set(K.tx.map(t => t.nid).filter(Boolean)), done = [], added = [], now = Date.now();
   for (const n of list){
@@ -2269,7 +2274,7 @@ window.kisNativeTick = function(){
     const x = notifParse(n); if (!x){ nlogAdd(n); continue; }
     const src = x.card4 && c4map()[x.card4] || (/מקס|max/i.test(n.title + n.text) ? 'max' : /כאל|cal/i.test(n.title + n.text) ? 'cal' : 'card');
     // אותה קנייה שכבר נרשמה (למשל גם מהארנק וגם ב־SMS) – לא פעמיים
-    if (K.tx.some(t => t.manual && t.inCard && Math.abs(t.amt - x.amt) < 0.01 && t.d === x.d && (t.desc === x.desc || t.nid || t.sal))) continue;
+    if (K.tx.some(t => t.manual && t.inCard && Math.abs(t.amt - x.amt) < 0.01 && t.d === x.d && (t.desc === x.desc || t.nid || t.sal)) || qDupOf(x)) continue;
     const t = {id: 'm' + uid(), nid: n.id, d: x.d, desc: x.desc, amt: x.amt, src, card4: x.card4 || undefined, manual: true, inBank: false, inCard: true, cat: x.cat, note: 'נרשם אוטומטית מהתראה של ' + notifApp(n.pkg) + ' (בטלפון האנדרואיד)', nraw: ((n.title || '') + ' · ' + (n.text || '')).slice(0, 300), napp: notifApp(n.pkg), at: n.time || now, imp: '', mt: now};
     K.tx.push(t); added.push(t);
   }
@@ -2278,7 +2283,7 @@ window.kisNativeTick = function(){
   if (added.length){ save(); renderAll(); toast(added.length === 1 ? `נרשמה קנייה: ${added[0].desc} ${money(-added[0].amt)}` : `נרשמו אוטומטית ${added.length} קניות`); }
 };
 function smsParse(text){
-  const t = String(text || '').replace(/\s+/g, ' ');
+  const t = unBidi(text).replace(/\s+/g, ' ');
   if (!/עסק|חיוב|רכישה|אושר|בכרטיס|כרטיס/.test(t)) return null;
   const am = t.match(/(?:בסך|סך|סכום|על סך|בסכום)\s*:?\s*([\d,]+(?:\.\d+)?)/) || t.match(/([\d,]+(?:\.\d+)?)\s*(?:ש"ח|ש״ח|₪|שח|ILS)/) || t.match(/(?:₪|ILS)\s*([\d,]+(?:\.\d+)?)/);
   if (!am) return null;
