@@ -164,7 +164,7 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '7.5';
+const VERSION = '7.6';
 const WHATSNEW = [
   'שיפורים ותיקוני באגים',
   'תנועות אחרונות במסך הבית – לפי ימים (היום, אתמול, שלשום), עם מקור כל תנועה',
@@ -2929,10 +2929,19 @@ try { const sp = new URLSearchParams(location.search), jc = sp.get('join');
 try { const sp = new URLSearchParams(location.search);
   if (sp.get('pay')){
     history.replaceState(null, '', location.pathname);
-    const rawA = String(sp.get('a') || ''), amt = parseNum((rawA.match(/[\d.,]+/) || [''])[0].replace(/,(?=\d{3}\b)/g, '')) || 0;
-    const merch = normDesc(sp.get('m') || '') || 'קנייה ב־Apple Pay', card = String(sp.get('c') || ''), c4 = (card.match(/(\d{4})\s*$/) || [])[1] || '';
+    // אפשרות פשוטה: כל העסקה כטקסט אחד (?pay=1&t=<עסקה>) – מוציאים ממנה סכום, בית עסק וכרטיס
+    const T = unBidi(sp.get('t') || '').replace(/\s+/g, ' ').trim();
+    let rawA = String(sp.get('a') || ''), rawM = sp.get('m') || '', card = String(sp.get('c') || '');
+    if (T){
+      const am = T.match(/(?:₪|ILS|NIS)\s*([\d,]+(?:\.\d+)?)/) || T.match(/([\d,]+(?:\.\d+)?)\s*(?:₪|ש"ח|ILS|NIS)/) || T.match(/(?:^|[^\d])(\d{1,6}[.,]\d{2})(?!\d)/) || T.match(/(?:^|[^\d])(\d{1,6})(?!\d)/);
+      if (!/\d/.test(rawA) && am) rawA = am[1];
+      if (!card || card === 'כרטיס'){ const cm = T.match(/(?:•|\*|·){2,}\s*(\d{4})/) || T.match(/(\d{4})\s*$/); card = cm ? cm[1] : ''; }
+      if (!rawM || rawM === 'סוחר') rawM = T.replace(am ? am[0] : '', ' ').replace(/(?:•|\*|·){2,}\s*\d{4}/g, ' ').replace(/₪|ILS|NIS|ש"ח|Apple Pay|Mastercard|Visa|ויזה|דביט|Debit|Dream Card VIP|Max|מקס|מזרחי טפחות|עסקה|Transaction|סכום|סוחר|כרטיס|Amount|Merchant|Card|[:,|;]/gi, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+    }
+    const amt = parseNum((rawA.match(/[\d.,]+/) || [''])[0].replace(/,(?=\d{3}\b)/g, '')) || 0;
+    const merch = (rawM === 'סוחר' ? '' : normDesc(rawM)) || 'קנייה ב־Apple Pay', c4 = (card.match(/(\d{4})\s*$/) || [])[1] || '';
     const show = (title, body, ok) => { document.body.insertAdjacentHTML('beforeend', `<div id="payOk" style="position:fixed;inset:0;z-index:99;background:${ok ? '#1e8a5a' : '#c0392b'};color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:30px;font-size:20px"><b style="font-size:28px;margin-bottom:10px">${title}</b><div>${body}</div><button onclick="this.parentNode.remove()" style="margin-top:30px;padding:12px 30px;border-radius:14px;border:0;font-size:18px">סגירה</button></div>`); };
-    if (!amt) show('לא התקבל סכום', 'בדקו את הגדרת הקיצור באייפון', false);
+    if (!amt) show('לא התקבל סכום', (T ? `התקבל: <b style="direction:ltr;display:inline-block">${esc(T.slice(0, 120))}</b><br>צלמו את המסך ושלחו לבדיקה` : rawA === 'סכום' ? 'במקום המילה "סכום" צריך להכניס בקיצור את הבועה "סכום"' : 'בדקו את הגדרת הקיצור באייפון'), false);
     else {
       const key = 'ap' + hashStr(merch + '|' + amt + '|' + new Date().toISOString().slice(0, 16));
       if (!K.tx.some(t => t.nid === key)){
