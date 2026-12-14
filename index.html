@@ -163,8 +163,9 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '6.6';
+const VERSION = '6.7';
 const WHATSNEW = [
+  'הוספה מהירה מזהה קנייה שכבר רשומה ולא מוסיפה אותה פעמיים',
   'כתיבה מהירה: כפתור תמונה – מצלמים מסך של קנייה (ארנק, מקס, ביט, קבלה) והיא נרשמת',
   'רישום אוטומטי: מזהה יותר סוגי התראות תשלום מהטלפון, ובהגדרות אפשר לראות התראות שלא זוהו ולהוסיף אותן בלחיצה',
   'שיפורים ותיקוני באגים',
@@ -2176,10 +2177,19 @@ async function quickText(text){
   qReview(items, failed && items.length < parts.length);
 }
 const PAY_NAME = {cash: 'מזומן', card: 'אשראי', bank: 'בנק/ביט'};
+// תנועה שכבר רשומה (מכל מקור: התראה, כתיבה, צילום, קובץ מקס/כאל/בנק) – אותו סכום, עד יום הפרש
+function qDupOf(x){
+  const a = Math.abs(x.amt), d0 = new Date(x.d).getTime();
+  return K.tx.find(t => Math.abs(Math.abs(t.amt) - a) < 0.01 && (t.amt > 0) === (x.amt > 0) && Math.abs(new Date(t.od || t.d).getTime() - d0) <= 864e5 * 1.5);
+}
 function qReview(items, partial){
+  items.forEach(x => { x._dup = qDupOf(x); });
+  const nd = items.filter(x => x._dup).length;
   modal(`<div class="sb"><h3>${items.length === 1 ? 'להוסיף את התנועה?' : `להוסיף ${items.length} תנועות?`}</h3>
     ${partial ? '<div class="tip w">חלק מהטקסט לא הובן – בדקו שהכול נכנס.</div>' : ''}
-    ${items.map((x, i) => `<div class="card" style="box-shadow:none;border:1.5px solid #e3e9f0;padding:10px">
+    ${nd ? `<div class="tip w">${nd === items.length && nd === 1 ? 'הקנייה הזו כבר רשומה – היא לא תתווסף שוב, אלא אם תסמנו אותה.' : `${nd} מהתנועות כבר רשומות – הן לא יתווספו שוב, אלא אם תסמנו אותן.`}</div>` : ''}
+    ${items.map((x, i) => `<div class="card" style="box-shadow:none;border:1.5px solid ${x._dup ? '#f0c36d' : '#e3e9f0'};padding:10px">
+      ${x._dup ? `<label style="display:flex;gap:8px;align-items:center;font-size:14px;color:#8a5a00;margin-bottom:6px"><input type="checkbox" data-dup="${i}"> כבר רשום: ${esc(x._dup.desc || '')} ${money(Math.abs(x._dup.amt))} · ${fmtD(x._dup.d)} – לסמן כדי להוסיף בכל זאת</label>` : ''}
       <div style="display:flex;gap:6px"><input class="in" data-q="${i}" data-f="desc" value="${esc(x.desc)}" style="flex:2"><input class="in" data-q="${i}" data-f="amt" value="${Math.abs(x.amt)}" inputmode="decimal" style="flex:1;direction:ltr;${x.amt > 0 ? 'color:#1e8a5a' : 'color:#c0392b'}"></div>
       <div style="display:flex;gap:6px;margin-top:6px">
         <select class="in" data-q="${i}" data-f="type" style="flex:1.1;padding:8px 4px;font-size:15px"><option value="out"${x.amt < 0 ? ' selected' : ''}>הוצאה</option><option value="in"${x.amt > 0 ? ' selected' : ''}>הכנסה</option></select>
@@ -2193,6 +2203,9 @@ function qReview(items, partial){
     ov.querySelector('#qGo').onclick = () => {
       ov.querySelectorAll('[data-q]').forEach(el => { const x = items[+el.dataset.q], f = el.dataset.f; if (f === 'amt') x._a = Math.abs(parseNum(el.value) || 0); else if (f === 'type') x._t = el.value; else x[f] = el.value; });
       let balCh = 0; const now = Date.now();
+      ov.querySelectorAll('[data-dup]').forEach(c => { if (c.checked) items[+c.dataset.dup]._dup = null; });
+      const skipped = items.filter(x => x._dup).length; items = items.filter(x => !x._dup);
+      if (!items.length){ closeModal(); const qi = $('#qIn'); if (qi) qi.value = ''; return toast('לא נוסף כלום – הכול כבר רשום'); }
       for (const x of items){
         const a = x._a ?? Math.abs(x.amt); if (!a) continue;
         const amt = (x._t || (x.amt > 0 ? 'in' : 'out')) === 'in' ? a : -a, bank = x.pay === 'bank';
@@ -2203,7 +2216,7 @@ function qReview(items, partial){
       }
       if (balCh){ K.acct.balance = Math.round((K.acct.balance + balCh) * 100) / 100; K.acct.mt = now; }
       save(); closeModal(); const qi = $('#qIn'); if (qi) qi.value = ''; renderAll();
-      toast(`נוספו ${items.length} תנועות` + (balCh ? ` · היתרה ${money(K.acct.balance)}` : ''));
+      toast(`נוספו ${items.length} תנועות` + (skipped ? ` · ${skipped} כבר היו רשומות ודולגו` : '') + (balCh ? ` · היתרה ${money(K.acct.balance)}` : ''));
       maaserToast(items.filter(x => (x._t || (x.amt > 0 ? 'in' : 'out')) === 'in').reduce((a, x) => a + (x._a ?? Math.abs(x.amt)), 0));
     };
   });
