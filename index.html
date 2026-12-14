@@ -164,8 +164,9 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '7.6';
+const VERSION = '7.7';
 const WHATSNEW = [
+  'שיפורים ותיקוני באגים',
   'שיפורים ותיקוני באגים',
   'תנועות אחרונות במסך הבית – לפי ימים (היום, אתמול, שלשום), עם מקור כל תנועה',
   'בתנועה שנרשמה מהתראה אפשר לראות את ההתראה המקורית ומאיזו אפליקציה הגיעה',
@@ -2263,8 +2264,25 @@ function nlogShow(){
   });
 }
 function notifApp(pkg){ pkg = String(pkg || ''); return /walletnfcrel|google\.android\.gms|wallet/i.test(pkg) ? 'Google Wallet' : /spay/i.test(pkg) ? 'Samsung Pay' : /max|leumicard/i.test(pkg) ? 'אפליקציית מקס' : /cal|icc/i.test(pkg) ? 'אפליקציית כאל' : /messag|sms|mms/i.test(pkg) ? 'הודעות SMS' : /whatsapp/i.test(pkg) ? 'וואטסאפ' : /bit|poalim/i.test(pkg) ? 'ביט / פועלים' : /mizrahi|tefahot/i.test(pkg) ? 'מזרחי טפחות' : pkg || 'אפליקציה'; }
+// תיקון: תנועות שנרשמו מהתראה עם מספר הכרטיס בתור סכום
+function fixCardAsAmount(){
+  let ch = 0;
+  for (const t of K.tx.slice()){
+    if (!t.nid || !t.nraw || !t.card4 || Math.abs(t.amt) !== +t.card4) continue;
+    const r = smsParse(t.nraw.replace(/^[^·]*·\s*/, '')) || null;
+    if (r && Math.abs(r.amt) !== +t.card4){
+      const other = K.tx.find(x => x !== t && Math.abs(Math.abs(x.amt) - Math.abs(r.amt)) < 0.01 && Math.abs(new Date(x.d) - new Date(t.d)) <= 864e5 * 1.5);
+      if (other){ if (other.desc === 'רכישה בכרטיס' && r.desc !== 'רכישה בכרטיס'){ other.desc = r.desc; other.cat = r.cat; other.mt = Date.now(); } K.tx = K.tx.filter(x => x !== t); }
+      else { t.amt = r.amt; if (t.desc === 'רכישה בכרטיס') { t.desc = r.desc; t.cat = r.cat; } t.mt = Date.now(); }
+      ch++;
+    } else if (!r){ K.tx = K.tx.filter(x => x !== t); ch++; }
+  }
+  for (const t of K.tx) if (t.nid && t.desc === 'רכישה בכרטיס' && t.nraw){ const r = smsParse(t.nraw.replace(/^[^·]*·\s*/, '')); if (r && r.desc !== 'רכישה בכרטיס' && Math.abs(Math.abs(r.amt) - Math.abs(t.amt)) < 0.01){ t.desc = r.desc; t.cat = r.cat; t.mt = Date.now(); ch++; } }
+  if (ch){ save(); renderAll(); }
+}
 window.kisNativeTick = function(){
   try { localStorage.setItem('kis_ntick', Date.now()); } catch(_) {}
+  try { fixCardAsAmount(); } catch(_) {}
   if (!window.KisNative || !K) return;
   let list = []; try { list = JSON.parse(KisNative.pending() || '[]'); } catch(_) { return; }
   // התראות שלא זוהו בעבר – מנסים שוב (אחרי שיפור בזיהוי)
@@ -2287,11 +2305,12 @@ window.kisNativeTick = function(){
 function smsParse(text){
   const t = unBidi(text).replace(/\s+/g, ' ');
   if (!/עסק|חיוב|רכישה|אושר|בכרטיס|כרטיס/.test(t)) return null;
-  const am = t.match(/(?:בסך|סך|סכום|על סך|בסכום)\s*:?\s*([\d,]+(?:\.\d+)?)/) || t.match(/([\d,]+(?:\.\d+)?)\s*(?:ש"ח|ש״ח|₪|שח|ILS)/) || t.match(/(?:₪|ILS)\s*([\d,]+(?:\.\d+)?)/);
+  // "סך" חייב להיות מילה בפני עצמה – לא בתוך "בכרטיסך 9329" (מספר הכרטיס הוא לא סכום)
+  const am = t.match(/(?:^|[\s,.(])(?:בסך|סך|סכום|על סך|בסכום)\s*:?\s*([\d,]+(?:\.\d+)?)/) || t.match(/([\d,]+(?:\.\d+)?)\s*(?:ש"ח|ש״ח|ש''ח|₪|שח|ILS)/) || t.match(/(?:₪|ILS)\s*([\d,]+(?:\.\d+)?)/);
   if (!am) return null;
   const amt = parseNum(am[1]); if (!amt) return null;
   const c4 = (t.match(/(?:המסתיים|שמסתיים|מסתיים)\s*(?:ב-?|בספרות)?\s*(\d{4})/) || t.match(/כרטיס[^\d]{0,25}(\d{4})\b/) || [])[1] || '';
-  let desc = (t.match(/(?:בבית העסק|בבית עסק|אצל|ב-(?!\s*\d))\s*([^\d,.\n][^,.\n]{1,39}?)(?:\s+(?:בתאריך|ביום|בסך|סך|לפרטים|ב-\d|בכרטיס)|[,.]|$)/) || [])[1] || '';
+  let desc = (t.match(/(?:בבית העסק|בבית עסק|בית עסק|אצל|ב-(?!\s*\d))\s*([^\d,.\n][^,.\n]{1,39}?)(?:\s+(?:בתאריך|ביום|בסך|סך|לפרטים|ב-\d|בכרטיס|חייב|בכרטיסך)|[,.]|$)/) || t.match(/בסך [\d,.]+\s*ש"?ח\s*ב-?\s*([A-Za-z][A-Za-z0-9 .'&-]{1,30})/) || [])[1] || '';
   desc = normDesc(desc.replace(/^ב-?/, '').replace(/\d{1,2}[\/.]\d{1,2}.*/, '')).trim() || 'רכישה בכרטיס';
   const dm = t.match(/(?:^|[^\d.,])(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?(?![\d.])/);
   let d = ymd(new Date()); if (dm && +dm[2] >= 1 && +dm[2] <= 12 && +dm[1] >= 1 && +dm[1] <= 31){ const y = dm[3] ? (dm[3].length === 2 ? '20' + dm[3] : dm[3]) : new Date().getFullYear(); const x = `${y}-${pad(+dm[2])}-${pad(+dm[1])}`; if (x <= ymd(new Date()) && /^\d{4}-\d\d-\d\d$/.test(x)) d = x; }
@@ -2904,6 +2923,7 @@ renderHome();
 checkLoanLink();
 setSyncDot(K.sync && K.sync.code ? 'ok' : '');
 whatsNew();
+setTimeout(() => { try { fixCardAsAmount(); } catch(_) {} }, 1200);
 setTimeout(() => { if (!document.getElementById('ov')) { if (!capCheck()) weeklyReport(); } }, 3500);
 if (K.sync && K.sync.code) setTimeout(syncNow, 1200);
 setTimeout(checkUpdate, 2500);
