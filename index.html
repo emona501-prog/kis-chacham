@@ -162,8 +162,9 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '6.2';
+const VERSION = '6.3';
 const WHATSNEW = [
+  'חיפוש במסך הבית: כותבים בזק, גולן או ביטוח לאומי – ורואים את כל ההכנסות וההוצאות שלו בכל החודשים, עם סיכום וממוצע לחודש',
   'קנייה שמסיימים בסל חכם נרשמת כאן לבד – במזומן או בכרטיס, לפי מה שסימנתם',
   'אפליקציית אנדרואיד: כל תשלום בארנק של הטלפון נרשם לבד',
   'הודעת SMS מחברת האשראי: משתפים אותה לכיס חכם והעסקה נרשמת לבד',
@@ -1792,7 +1793,7 @@ function renderHome(){
   const endLbl = (() => { const e = b.r.e; return `${e.getDate()}/${e.getMonth() + 1}`; })();
   el.innerHTML = `
     <div class="mnav"><button id="mPrev">${ICON.prev}</button><b>${b.r.label}</b><button id="mNext"${curKey >= nowKey() ? ' disabled style="opacity:.35"' : ''}>${ICON.next}</button></div>
-    ${b.isNow ? quickBox() : ''}
+    ${searchBox()}${b.isNow ? quickBox() : ''}
     <div class="hero">
       <div class="lbl">${b.isNow ? (L >= 0 ? `מותר לבזבז עד ${endLbl}` : bankLimits ? `חסר כדי לסיים את החודש (${endLbl}) בלי חריגה` : 'חריגה מהתקציב החודש') : (b.left >= 0 ? 'נשאר בסוף החודש' : 'גירעון בחודש הזה')}</div>
       <div class="big${L < 0 ? ' neg' : ''}">${b.isNow && L < 0 && bankLimits ? money(-L) : money(L)}</div>
@@ -1856,6 +1857,7 @@ function bindHome(el){
       <div class="sf"><div class="btns">${!K.prof.done ? '<button class="btn p" id="hcWz">לשאלון</button>' : ''}<button class="btn" data-close>סגירה</button></div></div>`, ov => { const hf = ov.querySelector('#hcFix'); if (hf) hf.onclick = () => { closeModal(true); statDetail('fix', curKey); }; const w = ov.querySelector('#hcWz'); if (w) w.onclick = () => { closeModal(); setTimeout(openWizard, 150); }; }); };
   bindQuick(el);
   const mg = el.querySelector('#mcGoal'); if (mg) mg.onclick = minusGoal;
+  const hs = el.querySelector('#hSearch'); if (hs){ const go = () => { const v = hs.value.trim(); if (!v) return; txFilter = {cat: '', key: 'all', q: v, src: ''}; show('tx'); }; hs.onkeydown = e => { if (e.key === 'Enter'){ e.preventDefault(); go(); } }; hs.onchange = go; }
   const qh = el.querySelector('#quHome'); if (qh) qh.onclick = quickUpdate;
   const p = el.querySelector('#mPrev'), n = el.querySelector('#mNext');
   if (p) p.onclick = () => { curKey = shiftKey(curKey, -1); renderHome(); };
@@ -2194,6 +2196,9 @@ function qMic(btn){
   qRec.onerror = () => { qRec = null; btn.classList.remove('rec'); };
   btn.classList.add('rec'); qRec.start();
 }
+function searchBox(){
+  return `<div class="card" style="padding:8px 12px;display:flex;gap:8px;align-items:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#6a7a8c" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input class="in" id="hSearch" placeholder="חיפוש הכנסות והוצאות: בזק, גולן…" enterkeyhint="search" style="flex:1;border:0;padding:8px 4px;background:transparent"></div>`;
+}
 function quickBox(){
   return `<div class="card" style="padding:10px 12px"><h3 style="margin-bottom:6px">כתיבה מהירה <span class="r">כותבים או אומרים</span></h3>
     <div style="display:flex;gap:6px;align-items:flex-end">
@@ -2215,8 +2220,11 @@ function renderTx(){
   const el = $('#v-tx');
   const months = monthsWithData().reverse();
   if (!txFilter.key && months.length) txFilter.key = months.includes(nowKey()) ? nowKey() : months[0];
-  const q = (txFilter.q || '').trim();
-  let list = K.tx.filter(t => (!txFilter.key || txFilter.key === 'all' || txCycle(t) === txFilter.key) && (!txFilter.cat || t.cat === txFilter.cat) && (!txFilter.src || (txFilter.src === 'card' ? t.src !== 'bank' : t.src === txFilter.src)) && (!q || t.desc.includes(q) || String(Math.abs(t.amt)).includes(q)));
+  const q = (txFilter.q || '').trim(), qk = q.toLowerCase();
+  const hit = t => { if (!q) return true; const c = catOf(t); return (t.desc || '').toLowerCase().includes(qk) || (t.note || '').toLowerCase().includes(qk) || (c && c.name.includes(q)) || String(Math.abs(t.amt)).includes(q) || String(Math.abs(Math.round(t.amt))).includes(q); };
+  // בחיפוש – מחפשים בכל החודשים, אלא אם בחרו חודש במפורש אחרי החיפוש
+  const allM = q && !txFilter.keyPinned;
+  let list = K.tx.filter(t => (allM || !txFilter.key || txFilter.key === 'all' || txCycle(t) === txFilter.key) && (!txFilter.cat || t.cat === txFilter.cat) && (!txFilter.src || (txFilter.src === 'card' ? t.src !== 'bank' : t.src === txFilter.src)) && hit(t));
   list.sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : 0);
   const cdm = cardDetailMonths();
   const sum = list.reduce((s, t) => s + (isSpend(t, cdm) ? t.amt : t.amt > 0 ? t.amt : 0), 0);
@@ -2224,14 +2232,17 @@ function renderTx(){
       <select class="in" id="fM" style="flex:1"><option value="all">כל החודשים</option>${months.map(k => `<option value="${k}"${k === txFilter.key ? ' selected' : ''}>${cycleRange(k).label}</option>`).join('')}</select>
       <select class="in" id="fC" style="flex:1"><option value="">כל הקטגוריות</option>${CATS.map(([id, n]) => `<option value="${id}"${id === txFilter.cat ? ' selected' : ''}>${n}</option>`).join('')}</select>
     </div>
-    <div class="toolbar"><input class="in" id="fQ" placeholder="חיפוש בית עסק או סכום" value="${esc(q)}" style="flex:2"><select class="in" id="fS" style="flex:1"><option value="">הכול</option><option value="bank"${txFilter.src === 'bank' ? ' selected' : ''}>בנק</option><option value="card"${txFilter.src === 'card' ? ' selected' : ''}>אשראי</option></select></div>
+    <div class="toolbar"><input class="in" id="fQ" placeholder="חיפוש: בזק, גולן, ביטוח לאומי, סכום…" value="${esc(q)}" style="flex:2"><select class="in" id="fS" style="flex:1"><option value="">הכול</option><option value="bank"${txFilter.src === 'bank' ? ' selected' : ''}>בנק</option><option value="card"${txFilter.src === 'card' ? ' selected' : ''}>אשראי</option></select></div>
+    ${q ? (() => { const inc = list.filter(t => t.amt > 0 && (t.src === 'bank' || t.manual) && !['cardpay','internal'].includes(t.cat)).reduce((a, t) => a + t.amt, 0), out = list.filter(t => isSpend(t, cdm)).reduce((a, t) => a - t.amt, 0), ms = new Set(list.map(t => txCycle(t))).size || 1;
+      return `<div class="card" style="padding:12px 14px"><b>תוצאות עבור "${esc(q)}"${allM ? ' בכל החודשים' : ''}</b>${inc ? `<div class="kv"><span>הכנסות</span><b class="pos">${money(inc)}</b></div>` : ''}${out ? `<div class="kv"><span>הוצאות</span><b class="neg">${money(out)}</b></div>` : ''}${ms > 1 ? `<div class="kv"><span>ממוצע לחודש (${ms} חודשים)</span><b>${money((out || inc) / ms)}</b></div>` : ''}</div>`; })() : ''}
     <div class="card"><h3>${list.length} תנועות <span class="r">סה"כ ${money(sum)}</span></h3>
     ${list.length ? list.slice(0, 400).map(t => txRow(t, cdm)).join('') : '<div class="empty">אין תנועות להצגה.<br>לוחצים על "ייבוא" כדי לטעון דף בנק או פירוט אשראי.</div>'}
     ${list.length > 400 ? '<div class="empty">מוצגות 400 הראשונות – צמצמו בחיפוש</div>' : ''}</div>`;
-  el.querySelector('#fM').onchange = e => { txFilter.key = e.target.value; renderTx(); };
+  el.querySelector('#fM').onchange = e => { txFilter.key = e.target.value; txFilter.keyPinned = !!(txFilter.q || '').trim(); renderTx(); };
+  if (allM) el.querySelector('#fM').value = 'all';
   el.querySelector('#fC').onchange = e => { txFilter.cat = e.target.value; renderTx(); };
   el.querySelector('#fS').onchange = e => { txFilter.src = e.target.value; renderTx(); };
-  let qt; el.querySelector('#fQ').oninput = e => { clearTimeout(qt); qt = setTimeout(() => { txFilter.q = e.target.value; renderTx(); const f = $('#fQ'); f.focus(); f.setSelectionRange(f.value.length, f.value.length); }, 350); };
+  let qt; el.querySelector('#fQ').oninput = e => { clearTimeout(qt); qt = setTimeout(() => { txFilter.q = e.target.value; if (!e.target.value.trim()) txFilter.keyPinned = false; renderTx(); const f = $('#fQ'); f.focus(); f.setSelectionRange(f.value.length, f.value.length); }, 350); };
   el.querySelectorAll('[data-tx]').forEach(r => r.onclick = () => editTx(r.dataset.tx));
   el.querySelector('#addMan').onclick = () => addManual();
 }
