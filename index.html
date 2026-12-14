@@ -162,8 +162,9 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '6.3';
+const VERSION = '6.4';
 const WHATSNEW = [
+  'שיפורים ותיקוני באגים',
   'חיפוש במסך הבית: כותבים בזק, גולן או ביטוח לאומי – ורואים את כל ההכנסות וההוצאות שלו בכל החודשים, עם סיכום וממוצע לחודש',
   'קנייה שמסיימים בסל חכם נרשמת כאן לבד – במזומן או בכרטיס, לפי מה שסימנתם',
   'אפליקציית אנדרואיד: כל תשלום בארנק של הטלפון נרשם לבד',
@@ -2028,12 +2029,15 @@ function qDate(t){
   if (/אתמול/.test(t)){ d.setDate(d.getDate() - 1); return ymd(d); }
   if ((m = t.match(/לפני\s+(\d+|יומיים|שבוע)\s*(ימים)?/))){ const n = m[1] === 'יומיים' ? 2 : m[1] === 'שבוע' ? 7 : +m[1]; d.setDate(d.getDate() - n); return ymd(d); }
   if ((m = t.match(/(?:ב|ב-|ביום\s+)(ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת)(?=\s|$|[.,])/))){ const w = HEB_DAYS.indexOf(m[1]); let back = (d.getDay() - w + 7) % 7; if (back === 0) back = 7; d.setDate(d.getDate() - back); return ymd(d); }
-  if ((m = t.match(/(\d{1,2})[\/.](\d{1,2})(?:[\/.](\d{2,4}))?/))){ let y = m[3] ? +m[3] : d.getFullYear(); if (y < 100) y += 2000; const r = y + '-' + pad(+m[2]) + '-' + pad(+m[1]); if (!m[3] && r > ymd(new Date())) return (y - 1) + r.slice(4); return r; }
+  if ((m = [...t.matchAll(QDATE_RE)].find(x => qIsDate(x[1], x[2], x[3], t.slice(x.index + x[0].length))))){ m = [m[0], m[1], m[2], m[3] ? m[3].slice(1) : undefined]; let y = m[3] ? +m[3] : d.getFullYear(); if (y < 100) y += 2000; const r = y + '-' + pad(+m[2]) + '-' + pad(+m[1]); if (!m[3] && r > ymd(new Date())) return (y - 1) + r.slice(4); return r; }
   if ((m = t.match(/ב[-־]?(\d{1,2})\s*(?:ל|בחודש|לחודש)/))){ const r = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(+m[1]); return r > ymd(new Date()) ? ymd(new Date(d.getFullYear(), d.getMonth() - 1, +m[1])) : r; }
   return ymd(new Date());
 }
+// 23.50 זה סכום, לא תאריך: תאריך רק כשהיום 1–31 והחודש 1–12, ובלי "שקל" אחריו
+function qIsDate(a, b, c, after){ return +a >= 1 && +a <= 31 && +b >= 1 && +b <= 12 && (!!c || !/^\s*(₪|ש"ח|ש״ח|שח|שקל|שקלים)/.test(after || '')); }
+const QDATE_RE = /(\d{1,2})[\/.](\d{1,2})([\/.]\d{2,4})?(?!\d)/g;
 function qAmount(t){
-  const clean = t.replace(/(\d{1,2})[\/.](\d{1,2})([\/.]\d{2,4})?/g, ' ').replace(/לפני\s+\d+/g, ' ').replace(/ב[-־]?\d{1,2}\s*(?:ל|בחודש|לחודש)/g, ' ');
+  const clean = t.replace(QDATE_RE, (w, a, b, c, i, all) => qIsDate(a, b, c, all.slice(i + w.length)) ? ' ' : w).replace(/לפני\s+\d+/g, ' ').replace(/ב[-־]?\d{1,2}\s*(?:ל|בחודש|לחודש)/g, ' ');
   let m = clean.match(/(\d[\d,]*(?:\.\d+)?)\s*(אלף)?/);
   if (m){ let v = parseFloat(m[1].replace(/,/g, '')); if (m[2]) v *= 1000; return v; }
   let v = 0; for (const [w, n] of Object.entries(NUMW)) if (new RegExp('(^|\\s|ב)' + w + '(\\s|$)').test(clean)) v += n;
@@ -2052,7 +2056,7 @@ function qParseOne(t){
   let desc = raw
     .replace(QV_OUT, ' ').replace(QV_IN, ' ')
     .replace(/היום|אתמול|שלשום|לפני\s+(\d+|יומיים|שבוע)\s*(ימים)?|ביום\s+\S+|ב(ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת)(?=\s|$)/g, ' ')
-    .replace(/(ב\s*[-־]?\s*)?(\d{1,2})[\/.](\d{1,2})([\/.]\d{2,4})?/g, ' ')
+    .replace(/(ב\s*[-־]?\s*)?(\d{1,2})[\/.](\d{1,2})([\/.]\d{2,4})?(?!\d)/g, (w, p0, a, b, c, i, all) => qIsDate(a, b, c, all.slice(i + w.length)) ? ' ' : w)
     .replace(/(ב\s*[-־]?\s*)?\d[\d,]*(\.\d+)?\s*(אלף)?\s*(₪|ש"ח|שח|שקלים|שקל|ש״ח)?/g, ' ')
     .replace(/(^|\s)(במזומן|במזומנים|באשראי|בכרטיס( אשראי)?|בביט|בפייבוקס|בהעברה( בנקאית)?|מהבנק|לבנק|לחשבון|בחשבון|לי|על|סך|בסך|של|עבור|את)(?=\s|$)/g, ' ')
     .replace(/\s+/g, ' ').trim();
@@ -2074,7 +2078,8 @@ async function qParseAI(text){
 הטקסט: """${text}"""`;
   for (const model of [K.settings.aiModel || 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash']){
     try {
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({contents: [{parts: [{text: prompt}]}], generationConfig: {responseMimeType: 'application/json', temperature: 0.1}})});
+      const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 15000);
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {method: 'POST', signal: ac.signal, headers: {'Content-Type': 'application/json'}, body: JSON.stringify({contents: [{parts: [{text: prompt}]}], generationConfig: {responseMimeType: 'application/json', temperature: 0.1}})}).finally(() => clearTimeout(tm));
       const j = await r.json(); if (j.error) continue;
       const o = JSON.parse(j.candidates[0].content.parts.map(p => p.text || '').join(''));
       return (o.items || []).map(x => { const a = Math.abs(+parseNum(x.amount) || 0), amount = x.type === 'in' ? a : -a, pay = ['cash','card','bank'].includes(x.pay) ? x.pay : 'card';
@@ -2147,7 +2152,7 @@ async function quickText(text){
   let items = parts.map(qParseOne);
   const failed = items.some(x => !x);
   items = items.filter(Boolean);
-  if ((failed || !items.length) && aiKey()){ busy(true, 'מבין את מה שכתבת...'); const ai = await qParseAI(text); busy(false); if (ai && ai.length) items = ai; }
+  if ((failed || !items.length) && aiKey() && navigator.onLine !== false){ busy(true, 'מבין את מה שכתבת...'); let ai = null; try { ai = await Promise.race([qParseAI(text), new Promise(r => setTimeout(() => r(null), 25000))]); } catch(_) {} busy(false); if (ai && ai.length) items = ai; }
   if (!items.length) return toast('לא מצאתי סכום – כתבו למשל: "קניתי ב-200 ברמי לוי"');
   qReview(items, failed && items.length < parts.length);
 }
