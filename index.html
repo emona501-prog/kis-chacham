@@ -163,7 +163,7 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '6.7';
+const VERSION = '6.8';
 const WHATSNEW = [
   'הוספה מהירה מזהה קנייה שכבר רשומה ולא מוסיפה אותה פעמיים',
   'כתיבה מהירה: כפתור תמונה – מצלמים מסך של קנייה (ארנק, מקס, ביט, קבלה) והיא נרשמת',
@@ -2180,7 +2180,9 @@ const PAY_NAME = {cash: 'מזומן', card: 'אשראי', bank: 'בנק/ביט'}
 // תנועה שכבר רשומה (מכל מקור: התראה, כתיבה, צילום, קובץ מקס/כאל/בנק) – אותו סכום, עד יום הפרש
 function qDupOf(x){
   const a = Math.abs(x.amt), d0 = new Date(x.d).getTime();
-  return K.tx.find(t => Math.abs(Math.abs(t.amt) - a) < 0.01 && (t.amt > 0) === (x.amt > 0) && Math.abs(new Date(t.od || t.d).getTime() - d0) <= 864e5 * 1.5);
+  const near = t => (t.amt > 0) === (x.amt > 0) && Math.abs(new Date(t.od || t.d).getTime() - d0) <= 864e5 * 1.5;
+  // קודם סכום מדויק; אחר כך סכום מעוגל (למשל נרשם ידנית 64 במקום 64.48)
+  return K.tx.find(t => near(t) && Math.abs(Math.abs(t.amt) - a) < 0.01) || K.tx.find(t => near(t) && t.manual && Math.abs(Math.abs(t.amt) - a) < 1);
 }
 function qReview(items, partial){
   items.forEach(x => { x._dup = qDupOf(x); });
