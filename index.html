@@ -163,8 +163,10 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '7.1';
+const VERSION = '7.2';
 const WHATSNEW = [
+  'תנועות אחרונות במסך הבית – לפי ימים (היום, אתמול, שלשום), עם מקור כל תנועה',
+  'בתנועה שנרשמה מהתראה אפשר לראות את ההתראה המקורית ומאיזו אפליקציה הגיעה',
   'מזומן שנכנס מעבר למתוכנן נספר כהשלמה לחריגה באשראי. "הפקדתי 800 מזומן בבנק" נרשם כהעברה ולא כהכנסה כפולה',
   'דוח מצב בתובנות: כמה מותר להוציא עד סוף החודש ובכל חודש, ובדיקה "מה אם אפקיד"',
   'התראות תקרה: כשנשארים 1,000 ו־500 ₪ עד תקרת ההוצאות, וכשעוברים אותה',
@@ -1915,7 +1917,7 @@ function renderHome(){
   const endLbl = (() => { const e = b.r.e; return `${e.getDate()}/${e.getMonth() + 1}`; })();
   el.innerHTML = `
     <div class="mnav"><button id="mPrev">${ICON.prev}</button><b>${b.r.label}</b><button id="mNext"${curKey >= nowKey() ? ' disabled style="opacity:.35"' : ''}>${ICON.next}</button></div>
-    ${searchBox()}${b.isNow ? quickBox() : ''}
+    ${searchBox()}${b.isNow ? quickBox() : ''}${b.isNow ? recentBox() : ''}
     <div class="hero">
       <div class="lbl">${b.isNow ? (L >= 0 ? `מותר לבזבז עד ${endLbl}` : bankLimits ? `חסר כדי לסיים את החודש (${endLbl}) בלי חריגה` : 'חריגה מהתקציב החודש') : (b.left >= 0 ? 'נשאר בסוף החודש' : 'גירעון בחודש הזה')}</div>
       <div class="big${L < 0 ? ' neg' : ''}">${b.isNow && L < 0 && bankLimits ? money(-L) : money(L)}</div>
@@ -1979,6 +1981,8 @@ function bindHome(el){
       <div class="sf"><div class="btns">${!K.prof.done ? '<button class="btn p" id="hcWz">לשאלון</button>' : ''}<button class="btn" data-close>סגירה</button></div></div>`, ov => { const hf = ov.querySelector('#hcFix'); if (hf) hf.onclick = () => { closeModal(true); statDetail('fix', curKey); }; const w = ov.querySelector('#hcWz'); if (w) w.onclick = () => { closeModal(); setTimeout(openWizard, 150); }; }); };
   bindQuick(el);
   const mg = el.querySelector('#mcGoal'); if (mg) mg.onclick = minusGoal;
+  el.querySelectorAll('[data-rtx]').forEach(r => r.onclick = () => editTx(r.dataset.rtx));
+  const rm = el.querySelector('#recMore'); if (rm) rm.onclick = () => { recentDays += 7; renderHome(); };
   const hs = el.querySelector('#hSearch'); if (hs){ const go = () => { const v = hs.value.trim(); if (!v) return; txFilter = {cat: '', key: 'all', q: v, src: ''}; show('tx'); }; hs.onkeydown = e => { if (e.key === 'Enter'){ e.preventDefault(); go(); } }; hs.onchange = go; }
   const qh = el.querySelector('#quHome'); if (qh) qh.onclick = quickUpdate;
   const p = el.querySelector('#mPrev'), n = el.querySelector('#mNext');
@@ -2253,7 +2257,9 @@ function nlogShow(){
     const cl = ov.querySelector('#nlClr'); if (cl) cl.onclick = () => { localStorage.removeItem('kis_nlog'); closeModal(); renderAll(); };
   });
 }
+function notifApp(pkg){ pkg = String(pkg || ''); return /walletnfcrel|google\.android\.gms|wallet/i.test(pkg) ? 'Google Wallet' : /spay/i.test(pkg) ? 'Samsung Pay' : /max|leumicard/i.test(pkg) ? 'אפליקציית מקס' : /cal|icc/i.test(pkg) ? 'אפליקציית כאל' : /messag|sms|mms/i.test(pkg) ? 'הודעות SMS' : /whatsapp/i.test(pkg) ? 'וואטסאפ' : /bit|poalim/i.test(pkg) ? 'ביט / פועלים' : /mizrahi|tefahot/i.test(pkg) ? 'מזרחי טפחות' : pkg || 'אפליקציה'; }
 window.kisNativeTick = function(){
+  try { localStorage.setItem('kis_ntick', Date.now()); } catch(_) {}
   if (!window.KisNative || !K) return;
   let list = []; try { list = JSON.parse(KisNative.pending() || '[]'); } catch(_) { return; }
   if (!list.length) return;
@@ -2264,10 +2270,11 @@ window.kisNativeTick = function(){
     const src = x.card4 && c4map()[x.card4] || (/מקס|max/i.test(n.title + n.text) ? 'max' : /כאל|cal/i.test(n.title + n.text) ? 'cal' : 'card');
     // אותה קנייה שכבר נרשמה (למשל גם מהארנק וגם ב־SMS) – לא פעמיים
     if (K.tx.some(t => t.manual && t.inCard && Math.abs(t.amt - x.amt) < 0.01 && t.d === x.d && (t.desc === x.desc || t.nid || t.sal))) continue;
-    const t = {id: 'm' + uid(), nid: n.id, d: x.d, desc: x.desc, amt: x.amt, src, card4: x.card4 || undefined, manual: true, inBank: false, inCard: true, cat: x.cat, note: 'נרשם אוטומטית מהתראה', imp: '', mt: now};
+    const t = {id: 'm' + uid(), nid: n.id, d: x.d, desc: x.desc, amt: x.amt, src, card4: x.card4 || undefined, manual: true, inBank: false, inCard: true, cat: x.cat, note: 'נרשם אוטומטית מהתראה של ' + notifApp(n.pkg) + ' (בטלפון האנדרואיד)', nraw: ((n.title || '') + ' · ' + (n.text || '')).slice(0, 300), napp: notifApp(n.pkg), at: n.time || now, imp: '', mt: now};
     K.tx.push(t); added.push(t);
   }
   KisNative.done(JSON.stringify(done));
+  try { const lt = Math.max(...list.map(n => +n.time || 0)); if (lt) localStorage.setItem('kis_nlast', lt); } catch(_) {}
   if (added.length){ save(); renderAll(); toast(added.length === 1 ? `נרשמה קנייה: ${added[0].desc} ${money(-added[0].amt)}` : `נרשמו אוטומטית ${added.length} קניות`); }
 };
 function smsParse(text){
@@ -2354,6 +2361,30 @@ function qMic(btn){
   qRec.onerror = () => { qRec = null; btn.classList.remove('rec'); };
   btn.classList.add('rec'); qRec.start();
 }
+// תנועות אחרונות – לפי ימים (היום, אתמול, שלשום...), שבוע אחורה ועוד לפי בקשה
+let recentDays = 7;
+function srcLabel(t){
+  if (t.nid) return 'מהתראה' + (t.napp ? ' · ' + t.napp : '');
+  if (t.sal) return 'מסל חכם';
+  if (/צילום/.test(t.note || '')) return 'מצילום';
+  if (/הפקדת מזומן/.test(t.note || '')) return 'הפקדה';
+  if (t.manual) return t.inCard ? 'ידני · אשראי' : t.inBank ? 'ידני · בנק' : 'ידני · מזומן';
+  return t.src === 'bank' ? 'מדף הבנק' : 'מקובץ ' + (SRC_NAME[t.src] || 'אשראי');
+}
+function recentBox(){
+  if (!K.tx.length) return '';
+  const today = ymd(new Date()), from = ymd(new Date(Date.now() - (recentDays - 1) * 864e5));
+  const list = K.tx.filter(t => t.d >= from && t.d <= today).sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : (b.at || b.mt || 0) - (a.at || a.mt || 0));
+  const dayName = d => { const diff = Math.round((new Date(today) - new Date(d)) / 864e5); return diff === 0 ? 'היום' : diff === 1 ? 'אתמול' : diff === 2 ? 'שלשום' : ['ראשון','שני','שלישי','רביעי','חמישי','שישי','שבת'][new Date(d).getDay()] + ' ' + fmtD(d).slice(0, 5); };
+  let h = '', cur = '';
+  for (const t of list){
+    if (t.d !== cur){ cur = t.d; const sum = list.filter(x => x.d === cur && x.amt < 0 && !['cardpay','internal'].includes(x.cat)).reduce((a, x) => a - x.amt, 0); h += `<div style="display:flex;justify-content:space-between;font-size:13.5px;color:#6a7a8c;font-weight:700;margin:10px 2px 2px"><span>${dayName(cur)}</span><span>${sum ? 'יצא ' + money(sum) : ''}</span></div>`; }
+    h += `<div class="tx" data-rtx="${t.id}" style="cursor:pointer"><div class="m"><div class="d">${esc(t.desc || '(ללא תיאור)')}</div><div class="s"><span class="src">${esc(srcLabel(t))}${t.card4 ? ' ' + t.card4 : ''}</span></div></div><div class="a ${t.amt > 0 ? 'pos' : 'neg'}">${money(t.amt, true)}</div></div>`;
+  }
+  return `<div class="card" style="padding:12px 14px"><h3 style="margin:0">תנועות אחרונות <span class="r" style="font-size:13px;font-weight:500;color:#6a7a8c">${recentDays === 7 ? 'השבוע האחרון' : recentDays + ' ימים אחרונים'}</span></h3>
+    ${h || '<div class="empty" style="padding:10px 0">אין תנועות בימים האחרונים</div>'}
+    <button class="btn" id="recMore" style="width:100%;margin-top:10px">להציג עוד שבוע אחורה</button></div>`;
+}
 function searchBox(){
   return `<div class="card" style="padding:8px 12px;display:flex;gap:8px;align-items:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#6a7a8c" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input class="in" id="hSearch" placeholder="חיפוש הכנסות והוצאות: בזק, גולן…" enterkeyhint="search" style="flex:1;border:0;padding:8px 4px;background:transparent"></div>`;
 }
@@ -2430,6 +2461,7 @@ function editTx(id){
     <div class="kv"><span>סכום</span><span class="${t.amt > 0 ? 'pos' : 'neg'}">${money(t.amt, true)}</span></div>
     <div class="kv"><span>מקור</span><span style="direction:rtl">${SRC_NAME[t.src]}${t.card4 ? ' · כרטיס ' + t.card4 : ''}</span></div>${t.od ? `<div class="kv"><span>תאריך הקנייה המקורי</span><span>${fmtD(t.od)}</span></div>` : ''}${t.chg ? `<div class="kv"><span>תאריך חיוב</span><span>${fmtD(t.chg)}</span></div>` : ''}${t.pend ? `<div class="kv"><span>מצב</span><span>אושרה, עוד לא נקלטה בחיוב</span></div>` : ''}
     ${t.note ? `<div class="kv"><span>הערה</span><span style="direction:rtl;font-weight:500">${esc(t.note)}</span></div>` : ''}
+    ${t.nraw ? `<div style="background:#f4f7fa;border-radius:10px;padding:8px 10px;margin-top:6px;font-size:13.5px;line-height:1.5"><b>ההתראה המקורית (${esc(t.napp || '')}${t.at ? ', ' + new Date(t.at).toLocaleString('he-IL', {day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit'}) : ''}):</b><br>${esc(t.nraw)}</div>` : ''}
     <label class="f">קטגוריה</label>
     <div class="catgrid">${CATS.map(([cid, n, col]) => `<button data-c="${cid}" class="${cid === t.cat ? 'on' : ''}"><span class="dot" style="background:${col}"></span>${n}</button>`).join('')}</div>
     ${t.amt > 0 && K.prof.maaser ? `<label style="display:flex;gap:8px;align-items:center;margin-top:12px;font-size:15px"><input type="checkbox" id="etMi" ${isMaaserIncome(t) ? 'checked' : ''}> לחשב ממנה מעשר</label>` : ''}
@@ -2562,7 +2594,7 @@ function renderSet(){
   const sal = salState(), salCode = sal && sal.sync && sal.sync.code;
   el.innerHTML = `
     <div class="card"><div class="row"><div class="tx2"><b>שאלון היכרות</b><small>${K.prof.done ? 'מולא – אפשר לעדכן בכל זמן' : 'כמה שאלות קצרות כדי שהחישובים יהיו מדויקים'}</small></div><button class="btn p" id="sWz" style="padding:9px 14px">${K.prof.done ? 'עדכון' : 'למילוי'}</button></div></div>
-    ${window.KisNative ? `<div class="card"><div class="row"><div class="tx2"><b>רישום קניות אוטומטי</b><small>${KisNative.hasAccess() ? 'פעיל – כל תשלום בארנק או הודעה מהכרטיס נרשמים לבד' : 'כבוי – צריך לאשר פעם אחת "גישה להתראות"'}</small></div>${KisNative.hasAccess() ? '<span style="color:#1e8a5a;font-weight:700">פעיל</span>' : '<button class="btn p" id="naOn">הפעלה</button>'}</div>${nlogGet().length ? `<button class="btn" id="nlShow" style="width:100%;margin-top:8px">${nlogGet().length} התראות שלא זוהו – לבדיקה</button>` : ''}</div>` : ''}
+    ${window.KisNative ? `<div class="card"><div class="row"><div class="tx2"><b>רישום קניות אוטומטי</b><small>${KisNative.hasAccess() ? 'פעיל – כל תשלום בארנק או הודעה מהכרטיס נרשמים לבד' : 'כבוי – צריך לאשר פעם אחת "גישה להתראות"'}</small></div>${KisNative.hasAccess() ? '<span style="color:#1e8a5a;font-weight:700">פעיל</span>' : '<button class="btn p" id="naOn">הפעלה</button>'}</div>${(() => { const nl = +localStorage.getItem('kis_nlast') || 0; return `<small style="display:block;color:#6a7a8c;margin-top:6px">${nl ? 'התראת תשלום אחרונה שנקלטה: ' + new Date(nl).toLocaleString('he-IL', {day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit'}) : 'עוד לא נקלטה התראת תשלום'}</small>`; })()}${nlogGet().length ? `<button class="btn" id="nlShow" style="width:100%;margin-top:8px">${nlogGet().length} התראות שלא זוהו – לבדיקה</button>` : ''}</div>` : ''}
     <div class="card" id="fxBox"><h3>הכנסות והוצאות קבועות <span class="r">נטו ${money(fx.inc - fx.out, true)}</span></h3>
       ${K.fixed.length ? ['in', 'out'].map(tp => { const L = K.fixed.filter(f => f.type === tp); if (!L.length) return ''; const tot = L.reduce((a, f) => a + (+f.amount || 0), 0); return `<details class="fxd"${openFx[tp] ? ' open' : ''} data-fxd="${tp}"><summary><span>${tp === 'in' ? 'הכנסות קבועות' : 'הוצאות קבועות'} <small>(${L.length})</small></span><b class="${tp === 'in' ? 'pos' : 'neg'}">${money(tp === 'in' ? tot : -tot)}</b></summary>${L.map(f => `<div class="row" data-fx="${f.id}"><div class="tx2">${esc(f.name)}<small>${tp === 'in' ? 'הכנסה' : CATMAP[f.cat || 'other'].name}${f.cash ? ' · במזומן' : ''}${f.var ? ' · משתנה (ממוצע חודשי)' : ''}${f.day ? ` · בערך ב־${f.day} לחודש` : ''}${f.match ? ` · מזוהה לפי "${esc(f.match)}"` : ''}</small></div><b class="${tp === 'in' ? 'pos' : 'neg'}" style="direction:ltr">${money(tp === 'in' ? +f.amount : -f.amount)}</b></div>`).join('')}</details>`; }).join('') : '<div class="empty" style="padding:10px">עוד לא הוגדרו. מוסיפים כאן את מה שנכנס ויוצא כל חודש בערך באותו סכום.</div>'}
       <div class="btns"><button class="btn g" data-addfx="in">+ הכנסה</button><button class="btn r" data-addfx="out">+ הוצאה</button></div>
