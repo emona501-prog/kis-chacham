@@ -163,7 +163,7 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '7.3';
+const VERSION = '7.4';
 const WHATSNEW = [
   'שיפורים ותיקוני באגים',
   'תנועות אחרונות במסך הבית – לפי ימים (היום, אתמול, שלשום), עם מקור כל תנועה',
@@ -2369,7 +2369,8 @@ function qMic(btn){
 // תנועות אחרונות – לפי ימים (היום, אתמול, שלשום...), שבוע אחורה ועוד לפי בקשה
 let recentDays = 7;
 function srcLabel(t){
-  if (t.nid) return 'מהתראה' + (t.napp ? ' · ' + t.napp : '');
+  if (t.nid) return t.napp === 'Google Wallet' || t.napp === 'Samsung Pay' ? 'קנייה מהטלפון שלך' : t.napp ? 'מהתראת ' + t.napp.replace('אפליקציית ', '') + ' (אתה או אשתך)' : 'מהתראה';
+  if (/מהאייפון/.test(t.note || '')) return 'מהאייפון של אשתך';
   if (t.sal) return 'מסל חכם';
   if (/צילום/.test(t.note || '')) return 'מצילום';
   if (/הפקדת מזומן/.test(t.note || '')) return 'הפקדה';
@@ -2466,6 +2467,7 @@ function editTx(id){
     <div class="kv"><span>סכום</span><span class="${t.amt > 0 ? 'pos' : 'neg'}">${money(t.amt, true)}</span></div>
     <div class="kv"><span>מקור</span><span style="direction:rtl">${SRC_NAME[t.src]}${t.card4 ? ' · כרטיס ' + t.card4 : ''}</span></div>${t.od ? `<div class="kv"><span>תאריך הקנייה המקורי</span><span>${fmtD(t.od)}</span></div>` : ''}${t.chg ? `<div class="kv"><span>תאריך חיוב</span><span>${fmtD(t.chg)}</span></div>` : ''}${t.pend ? `<div class="kv"><span>מצב</span><span>אושרה, עוד לא נקלטה בחיוב</span></div>` : ''}
     ${t.note ? `<div class="kv"><span>הערה</span><span style="direction:rtl;font-weight:500">${esc(t.note)}</span></div>` : ''}
+    ${t.nid ? `<div class="kv"><span>מי קנה</span><span style="direction:rtl;font-weight:500">${t.napp === 'Google Wallet' || t.napp === 'Samsung Pay' ? 'אתה – שילמת בטלפון שלך' : t.napp ? 'לא ידוע – חברת האשראי שולחת לך התראה על כל קנייה בכרטיס, גם של אשתך וגם בכרטיס הפיזי' : 'לא ידוע (נרשם לפני שהתחלנו לשמור את מקור ההתראה)'}</span></div>` : ''}
     ${t.nraw ? `<div style="background:#f4f7fa;border-radius:10px;padding:8px 10px;margin-top:6px;font-size:13.5px;line-height:1.5"><b>ההתראה המקורית (${esc(t.napp || '')}${t.at ? ', ' + new Date(t.at).toLocaleString('he-IL', {day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit'}) : ''}):</b><br>${esc(t.nraw)}</div>` : ''}
     <label class="f">קטגוריה</label>
     <div class="catgrid">${CATS.map(([cid, n, col]) => `<button data-c="${cid}" class="${cid === t.cat ? 'on' : ''}"><span class="dot" style="background:${col}"></span>${n}</button>`).join('')}</div>
