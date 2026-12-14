@@ -163,7 +163,7 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '7.0';
+const VERSION = '7.1';
 const WHATSNEW = [
   'מזומן שנכנס מעבר למתוכנן נספר כהשלמה לחריגה באשראי. "הפקדתי 800 מזומן בבנק" נרשם כהעברה ולא כהכנסה כפולה',
   'דוח מצב בתובנות: כמה מותר להוציא עד סוף החודש ובכל חודש, ובדיקה "מה אם אפקיד"',
@@ -2874,6 +2874,15 @@ if (window.KisNative){ setTimeout(() => window.kisNativeTick(), 1200); document.
   if (!localStorage.getItem('kis_na_asked') && !KisNative.hasAccess()) setTimeout(() => { localStorage.setItem('kis_na_asked', '1'); modal(`<div class="sb"><h3>רישום קניות אוטומטי</h3><p style="font-size:15px;line-height:1.6">כדי שכל תשלום בארנק של הטלפון (וכל הודעה ממקס/כאל) יירשם לבד – צריך לאשר פעם אחת "גישה להתראות" לכיס חכם.<br>במסך שייפתח: מוצאים את <b>כיס חכם</b> ומדליקים.</p></div><div class="sf"><div class="btns"><button class="btn" data-close>אחר כך</button><button class="btn p" id="naGo" style="flex:2">לאישור</button></div></div>`, ov => ov.querySelector('#naGo').onclick = () => { closeModal(); KisNative.openAccess(); }); }, 2500); }
 
 // תשלום מהאייפון (אוטומציית "עסקה" בקיצורים): ?pay=1&a=סכום&m=בית עסק&c=כרטיס
+// קישור הצטרפות: ?join=CODE – מחבר את הטלפון הזה לחשבון המשפחתי
+try { const sp = new URLSearchParams(location.search), jc = sp.get('join');
+  if (jc){
+    history.replaceState(null, '', location.pathname);
+    const code = jc.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!(K.sync && K.sync.code)) setTimeout(() => modal(`<div class="sb"><h3>ברוכים הבאים לכיס חכם</h3><p style="line-height:1.6">הוזמנת לחשבון המשפחתי. אחרי החיבור כל ההכנסות, ההוצאות והתנועות יופיעו כאן ויתעדכנו אצל שניכם.</p></div><div class="sf"><div class="btns"><button class="btn" data-close>לא עכשיו</button><button class="btn p" id="jnGo" style="flex:2">חיבור לחשבון המשפחתי</button></div></div>`, ov => { ov.querySelector('#jnGo').onclick = () => { closeModal(); joinSync(code); }; }), 600);
+    else if (K.sync.code.slice(0, -1) !== code) toast('הטלפון הזה כבר מחובר לחשבון אחר');
+  }
+} catch(_) {}
 try { const sp = new URLSearchParams(location.search);
   if (sp.get('pay')){
     history.replaceState(null, '', location.pathname);
