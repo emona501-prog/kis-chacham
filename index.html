@@ -21,6 +21,7 @@ body{font-family:'Rubik','Segoe UI','Arial Hebrew',Arial,sans-serif;background:#
 button{cursor:pointer;font:inherit}
 header{position:sticky;top:0;z-index:20;background:linear-gradient(135deg,#1f4f7a,#2f6fa3);color:#fff;padding:calc(env(safe-area-inset-top) + 10px) 14px 10px;display:flex;align-items:center;gap:10px;box-shadow:0 2px 12px rgba(0,0,0,.12)}
 header h1{margin:0;font-size:21px}
+#recBox summary::-webkit-details-marker{display:none}
 .fxd{border:1px solid #e3e9f0;border-radius:14px;margin:8px 0;padding:0 12px}.fxd summary{list-style:none;display:flex;justify-content:space-between;align-items:center;padding:13px 0;cursor:pointer;font-weight:700;font-size:15.5px}.fxd summary::-webkit-details-marker{display:none}.fxd summary span::before{content:'';display:inline-block;width:8px;height:8px;border-left:2.5px solid #1f4f7a;border-bottom:2.5px solid #1f4f7a;transform:rotate(45deg);margin-left:10px;margin-bottom:3px;transition:transform .15s}.fxd[open] summary span::before{transform:rotate(-45deg)}.fxd small{color:#8a97a6;font-weight:400}
 .mBack{flex:none;margin:10px 12px -6px auto;width:38px;height:38px;border-radius:50%;border:0;background:#eef2f6;color:#1f4f7a;display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:2}
 header .sub{font-size:12.5px;opacity:.9;margin-top:2px}
@@ -163,7 +164,7 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '7.4';
+const VERSION = '7.5';
 const WHATSNEW = [
   'שיפורים ותיקוני באגים',
   'תנועות אחרונות במסך הבית – לפי ימים (היום, אתמול, שלשום), עם מקור כל תנועה',
@@ -1984,6 +1985,7 @@ function bindHome(el){
   const mg = el.querySelector('#mcGoal'); if (mg) mg.onclick = minusGoal;
   el.querySelectorAll('[data-rtx]').forEach(r => r.onclick = () => editTx(r.dataset.rtx));
   const rm = el.querySelector('#recMore'); if (rm) rm.onclick = () => { recentDays += 7; renderHome(); };
+  const rb = el.querySelector('#recBox'); if (rb) rb.addEventListener('toggle', () => { try { localStorage.setItem('kis_recOpen', rb.open ? '1' : '0'); } catch(_) {} const c = rb.querySelector('.recChev'); if (c) c.style.transform = rb.open ? 'rotate(180deg)' : ''; });
   const hs = el.querySelector('#hSearch'); if (hs){ const go = () => { const v = hs.value.trim(); if (!v) return; txFilter = {cat: '', key: 'all', q: v, src: ''}; show('tx'); }; hs.onkeydown = e => { if (e.key === 'Enter'){ e.preventDefault(); go(); } }; hs.onchange = go; }
   const qh = el.querySelector('#quHome'); if (qh) qh.onclick = quickUpdate;
   const p = el.querySelector('#mPrev'), n = el.querySelector('#mNext');
@@ -2387,9 +2389,11 @@ function recentBox(){
     if (t.d !== cur){ cur = t.d; const sum = list.filter(x => x.d === cur && x.amt < 0 && !['cardpay','internal'].includes(x.cat)).reduce((a, x) => a - x.amt, 0); h += `<div style="display:flex;justify-content:space-between;font-size:13.5px;color:#6a7a8c;font-weight:700;margin:10px 2px 2px"><span>${dayName(cur)}</span><span>${sum ? 'יצא ' + money(sum) : ''}</span></div>`; }
     h += `<div class="tx" data-rtx="${t.id}" style="cursor:pointer"><div class="m"><div class="d">${esc(t.desc || '(ללא תיאור)')}</div><div class="s"><span class="src">${esc(srcLabel(t))}${t.card4 ? ' ' + t.card4 : ''}</span></div></div><div class="a ${t.amt > 0 ? 'pos' : 'neg'}">${money(t.amt, true)}</div></div>`;
   }
-  return `<div class="card" style="padding:12px 14px"><h3 style="margin:0">תנועות אחרונות <span class="r" style="font-size:13px;font-weight:500;color:#6a7a8c">${recentDays === 7 ? 'השבוע האחרון' : recentDays + ' ימים אחרונים'}</span></h3>
+  const todaySum = list.filter(x => x.d === today && x.amt < 0 && !['cardpay','internal'].includes(x.cat)).reduce((a, x) => a - x.amt, 0);
+  let open = false; try { open = localStorage.getItem('kis_recOpen') === '1'; } catch(_) {}
+  return `<details class="card" id="recBox" style="padding:12px 14px"${open ? ' open' : ''}><summary style="list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="font-size:17px;color:var(--ink,#1d3a5c)">תנועות אחרונות</b><span style="font-size:13.5px;color:#6a7a8c;display:flex;align-items:center;gap:6px">${todaySum ? 'היום יצא ' + money(todaySum) : list.length + ' בשבוע האחרון'}<svg class="recChev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" style="transition:transform .2s;${open ? 'transform:rotate(180deg)' : ''}"><path d="M6 9l6 6 6-6"/></svg></span></summary>
     ${h || '<div class="empty" style="padding:10px 0">אין תנועות בימים האחרונים</div>'}
-    <button class="btn" id="recMore" style="width:100%;margin-top:10px">להציג עוד שבוע אחורה</button></div>`;
+    <button class="btn" id="recMore" style="width:100%;margin-top:10px">להציג עוד שבוע אחורה</button></details>`;
 }
 function searchBox(){
   return `<div class="card" style="padding:8px 12px;display:flex;gap:8px;align-items:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#6a7a8c" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input class="in" id="hSearch" placeholder="חיפוש הכנסות והוצאות: בזק, גולן…" enterkeyhint="search" style="flex:1;border:0;padding:8px 4px;background:transparent"></div>`;
