@@ -157,13 +157,15 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
   <button data-v="set"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>הגדרות</button>
 </nav>
 <input type="file" id="quickIn" accept="image/*" multiple hidden>
+<input type="file" id="qImgIn" accept="image/*" multiple hidden>
 <input type="file" id="fileIn" accept=".xlsx,.xls,.csv,.pdf,.json,application/json,application/octet-stream,image/*,application/pdf,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" multiple hidden>
 <div id="toast"></div>
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '6.5';
+const VERSION = '6.6';
 const WHATSNEW = [
+  'כתיבה מהירה: כפתור תמונה – מצלמים מסך של קנייה (ארנק, מקס, ביט, קבלה) והיא נרשמת',
   'רישום אוטומטי: מזהה יותר סוגי התראות תשלום מהטלפון, ובהגדרות אפשר לראות התראות שלא זוהו ולהוסיף אותן בלחיצה',
   'שיפורים ותיקוני באגים',
   'חיפוש במסך הבית: כותבים בזק, גולן או ביטוח לאומי – ורואים את כל ההכנסות וההוצאות שלו בכל החודשים, עם סיכום וממוצע לחודש',
@@ -679,6 +681,7 @@ function openImport(){
     ov.querySelector('#quImp').onclick = () => { closeModal(); setTimeout(quickUpdate, 150); };
   });
 }
+$('#qImgIn').onchange = e => { const files = [...e.target.files]; e.target.value = ''; quickImage(files); };
 $('#quickIn').onchange = e => { const files = [...e.target.files]; e.target.value = ''; if (files.length) processFiles(files); };
 function quickUpdate(){
   if (!aiKey()){ toast('לקריאת צילומים צריך מפתח Gemini – בהגדרות'); }
@@ -2071,20 +2074,22 @@ function qParseOne(t){
 function qSplit(text){
   return text.split(/\n|;|\.\s+|,\s*(?=ו?(?:קניתי|קנינו|שילמתי|הוצאתי|הכנסתי|קיבלתי|הפקדתי|משכתי|נתתי|תרמתי))|\s+ו(?=(?:קניתי|קנינו|שילמתי|הוצאתי|הכנסתי|קיבלתי|הפקדתי|משכתי|נתתי|תרמתי))|\s+וגם\s+/).map(x => x.trim()).filter(Boolean);
 }
-async function qParseAI(text){
+async function qParseAI(text, parts){
   const key = aiKey(); if (!key) return null;
-  const prompt = `המשתמש כתב בעברית תנועות כסף מהירות. היום ${ymd(new Date())} (יום ${HEB_DAYS[new Date().getDay()]}).
+  const prompt = parts ? `בתמונה צילום מסך של קנייה או תשלום (Google Wallet, אפליקציית מקס/כאל, ביט, הודעת SMS, קבלה). היום ${ymd(new Date())}.
+החזר JSON בלבד: {"items":[{"date":"YYYY-MM-DD","desc":"שם בית העסק","amount":מספר חיובי,"type":"out|in","pay":"cash|card|bank","card4":"4 ספרות אחרונות של הכרטיס אם מופיעות"}]}
+רק עסקאות שרואים בבירור. תשלום בארנק/בכרטיס = card. ביט/העברה = bank. קבלה בלי פרטי כרטיס = cash. החזר/זיכוי = in. בלי תאריך = היום. אם אין קנייה בתמונה – items ריק.` : `המשתמש כתב בעברית תנועות כסף מהירות. היום ${ymd(new Date())} (יום ${HEB_DAYS[new Date().getDay()]}).
 החזר JSON בלבד: {"items":[{"date":"YYYY-MM-DD","desc":"שם החנות או מה נקנה","amount":מספר חיובי,"type":"out|in","pay":"cash|card|bank"}]}
 "אתמול", "שלשום", "ביום שלישי" – לפי התאריך של היום. בלי תאריך = היום. בלי אמצעי תשלום = card. הכנסה/הפקדה/קיבלתי = in.
 הטקסט: """${text}"""`;
   for (const model of [K.settings.aiModel || 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash']){
     try {
-      const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 15000);
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {method: 'POST', signal: ac.signal, headers: {'Content-Type': 'application/json'}, body: JSON.stringify({contents: [{parts: [{text: prompt}]}], generationConfig: {responseMimeType: 'application/json', temperature: 0.1}})}).finally(() => clearTimeout(tm));
+      const ac = new AbortController(), tm = setTimeout(() => ac.abort(), parts ? 40000 : 15000);
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {method: 'POST', signal: ac.signal, headers: {'Content-Type': 'application/json'}, body: JSON.stringify({contents: [{parts: [{text: prompt}, ...(parts || [])]}], generationConfig: {responseMimeType: 'application/json', temperature: 0.1}})}).finally(() => clearTimeout(tm));
       const j = await r.json(); if (j.error) continue;
       const o = JSON.parse(j.candidates[0].content.parts.map(p => p.text || '').join(''));
       return (o.items || []).map(x => { const a = Math.abs(+parseNum(x.amount) || 0), amount = x.type === 'in' ? a : -a, pay = ['cash','card','bank'].includes(x.pay) ? x.pay : 'card';
-        return {desc: normDesc(x.desc) || (x.type === 'in' ? 'הכנסה' : 'הוצאה'), amt: amount, d: parseDateAny(x.date) || ymd(new Date()), pay, cat: categorize(x.desc || '', amount, '', pay === 'bank' ? 'bank' : 'card'), raw: ''}; }).filter(x => x.amt);
+        return {desc: normDesc(x.desc) || (x.type === 'in' ? 'הכנסה' : 'הוצאה'), amt: amount, d: parseDateAny(x.date) || ymd(new Date()), pay, card4: String(x.card4 || '').replace(/\D/g, '').slice(-4) || undefined, cat: categorize(x.desc || '', amount, '', pay === 'bank' ? 'bank' : 'card'), raw: ''}; }).filter(x => x.amt);
     } catch(_) {}
   }
   return null;
@@ -2222,6 +2227,7 @@ function quickBox(){
   return `<div class="card" style="padding:10px 12px"><h3 style="margin-bottom:6px">כתיבה מהירה <span class="r">כותבים או אומרים</span></h3>
     <div style="display:flex;gap:6px;align-items:flex-end">
       <textarea class="in" id="qIn" rows="1" placeholder="למשל: אתמול קניתי ב-200 ברמי לוי" style="flex:1;resize:none;min-height:46px;max-height:120px"></textarea>
+      <button class="btn" id="qPic" style="padding:0;width:46px;height:46px;display:grid;place-items:center" aria-label="צילום מסך של קנייה"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg></button>
       <button class="btn" id="qMic" style="padding:0;width:46px;height:46px;display:grid;place-items:center" aria-label="אמירה בקול"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
       <button class="btn p" id="qAdd" style="padding:0;width:46px;height:46px;display:grid;place-items:center" aria-label="הוספה"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
     </div></div>`;
@@ -2231,6 +2237,16 @@ function bindQuick(el){
   q.oninput = () => { q.style.height = 'auto'; q.style.height = Math.min(120, q.scrollHeight) + 'px'; };
   el.querySelector('#qAdd').onclick = () => quickText(q.value);
   el.querySelector('#qMic').onclick = e => qMic(e.currentTarget);
+  el.querySelector('#qPic').onclick = () => { if (!aiKey()) return toast('כדי לקרוא צילומים צריך מפתח ג׳מיני בהגדרות'); $('#qImgIn').click(); };
+}
+// צילום מסך של קנייה (ארנק, מקס, ביט, קבלה) → בדיקה → נרשם כמו כתיבה מהירה
+async function quickImage(files){
+  if (!files.length) return;
+  busy(true, 'קורא את הצילום...'); let items = null;
+  try { const parts = []; for (const f of files.slice(0, 4)) parts.push(await filePart(f)); items = await Promise.race([qParseAI('', parts), new Promise(r => setTimeout(() => r(null), 50000))]); } catch(_) {}
+  busy(false);
+  if (!items || !items.length) return toast('לא מצאתי קנייה בצילום – אפשר לכתוב אותה בכתיבה מהירה');
+  qReview(items);
 }
 
 /* ---------- תנועות ---------- */
