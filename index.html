@@ -163,8 +163,10 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '6.8';
+const VERSION = '6.9';
 const WHATSNEW = [
+  'דוח מצב בתובנות: כמה מותר להוציא עד סוף החודש ובכל חודש, ובדיקה "מה אם אפקיד"',
+  'התראות תקרה: כשנשארים 1,000 ו־500 ₪ עד תקרת ההוצאות, וכשעוברים אותה',
   'הוספה מהירה מזהה קנייה שכבר רשומה ולא מוסיפה אותה פעמיים',
   'כתיבה מהירה: כפתור תמונה – מצלמים מסך של קנייה (ארנק, מקס, ביט, קבלה) והיא נרשמת',
   'רישום אוטומטי: מזהה יותר סוגי התראות תשלום מהטלפון, ובהגדרות אפשר לראות התראות שלא זוהו ולהוסיף אותן בלחיצה',
@@ -1739,6 +1741,105 @@ function budgetFor(key){
   const daysLeft = isNow ? Math.max(1, Math.round((r.e - today) / 864e5) + 1) : 0;
   return {st, fx, actual, income, expInc, incCapped, ih, save, fixedLeft, varSpent, avail, left, daysLeft, r, isNow};
 }
+
+/* ---------- תקרת הוצאות ודוח מצב ("כמה מותר להוציא בלי לחרוג") ---------- */
+function capSet(){ const g = K.goal || {}; return {on: g.capOn !== false, manual: +g.capManual || 0, warn: Array.isArray(g.capWarn) && g.capWarn.length ? g.capWarn.map(Number).filter(n => n > 0).sort((a, b) => b - a) : [1000, 500], weekly: g.capWeekly !== false}; }
+function spendPlan(dep){
+  const key = nowKey(), b = budgetFor(key), fx = fixedTotals(), co = cashOutlook(key);
+  const inMinus = co && co.bal < 0, cut = inMinus ? (+K.goal.minusCut || 0) : 0;
+  const budL = inMinus ? b.left + b.save - cut : b.left, bankL = co ? co.end - cut : Infinity;
+  const L = (co ? Math.min(budL, bankL) : b.left) + (+dep || 0);
+  // הוצאות משתנות בלבד (בלי משכנתא/הוראות קבע שכבר ירדו – הן כבר בחישוב הקבועות)
+  const spent = Math.max(0, (b.st.spend || 0) - (b.st.fixedSpent || 0));
+  const cs = capSet(), autoCap = Math.round(spent + L);
+  const cap = cs.manual || autoCap, rem = Math.round(cap - spent);
+  const monthly = Math.round(fx.inc - fx.out - cut);
+  const prevK = [1, 2, 3].map(n => shiftKey(key, -n)).filter(k => monthsWithData().includes(k));
+  const avgSp = prevK.length ? Math.round(prevK.map(k => { const m = monthStats(k); return m.spend - m.fixedSpent; }).reduce((a, c) => a + c, 0) / prevK.length) : null;
+  const e = b.r.e, endLbl = `${e.getDate()}/${e.getMonth() + 1}`;
+  return {key, b, co, cut, L, spent, cap, autoCap, manual: !!cs.manual, rem, monthly, avgSp, endLbl, fx, daysLeft: b.daysLeft};
+}
+function capLevel(rem){ const w = capSet().warn; if (rem <= 0) return w.length + 1; let l = 0; w.forEach((x, i) => { if (rem <= x) l = i + 1; }); return l; }
+function capAlert(){
+  const cs = capSet(); if (!cs.on || !K.tx.length) return null;
+  const P = spendPlan(); if (!P.co && !P.manual) return null;
+  if (P.rem > cs.warn[0]) return null;
+  return P.rem <= 0
+    ? ['b', `עברת את תקרת ההוצאות עד ${P.endLbl} ב־${money(-P.rem)}.`, P.manual ? 'כל הוצאה נוספת מעמיקה את החריגה.' : 'עם ההוצאות האלה החשבון יעבור את המסגרת עד סוף החודש – רק הכרחי, או הפקדה.', 'plan']
+    : ['w', `נשארו רק ${money(P.rem)} עד תקרת ההוצאות של החודש (${money(P.cap)}).`, `עד ${P.endLbl} – כדאי לצמצם לדברים ההכרחיים.`, 'plan'];
+}
+// התראה כשחוצים סף (1,000 / 500 / עברת) – פעם אחת לכל סף בכל חודש
+function capCheck(){
+  try {
+    const cs = capSet(); if (!cs.on || !K.tx.length) return;
+    const P = spendPlan(); if (!P.co && !P.manual) return;
+    const lv = capLevel(P.rem); let st = {}; try { st = JSON.parse(localStorage.getItem('kis_capf') || '{}'); } catch(_) {}
+    if (st.key !== P.key) st = {key: P.key, lvl: 0};
+    if (lv > st.lvl && !document.getElementById('ov')){
+      st.lvl = lv; localStorage.setItem('kis_capf', JSON.stringify(st));
+      const over = P.rem <= 0;
+      modal(`<div class="sb"><h3>${over ? 'עברת את תקרת ההוצאות' : 'מתקרבים לתקרה'}</h3>
+        <div class="tip ${over ? 'w' : ''}" style="font-size:17px;line-height:1.6">${over ? `ההוצאות החודש עברו את התקרה ב־<b>${money(-P.rem)}</b>.` : `נשארו <b>${money(P.rem)}</b> עד התקרה של החודש.`}<br>תקרה עד ${P.endLbl}: ${money(Math.max(0, P.cap))} · הוצאת עד עכשיו: ${money(P.spent)}</div>
+        <small style="color:#6a7a8c;line-height:1.6;display:block">${over ? 'כדי לא להיכנס לחריגה במסגרת – רק קניות הכרחיות עד ההכנסה הבאה, או הפקדה לחשבון.' : `נשארו ${P.daysLeft} ימים עד ${P.endLbl} – בערך ${money(Math.max(0, P.rem) / Math.max(1, P.daysLeft))} ליום.`}</small>
+        </div><div class="sf"><div class="btns"><button class="btn" data-close>הבנתי</button><button class="btn p" id="cpRep" style="flex:2">לדוח המלא</button></div></div>`, ov => { ov.querySelector('#cpRep').onclick = () => { closeModal(); planReport(); }; });
+      return true;
+    }
+    if (lv < st.lvl){ st.lvl = lv; localStorage.setItem('kis_capf', JSON.stringify(st)); }
+  } catch(_) {}
+}
+function planHtml(P){
+  const m = money;
+  let h = '';
+  if (P.co){
+    h += P.L >= 0
+      ? `<div class="kv"><span>מותר להוציא עוד עד ${P.endLbl}</span><b class="pos">${m(P.L)}</b></div>`
+      : `<div class="kv"><span>חסר כדי לא לחרוג עד ${P.endLbl}</span><b class="neg">${m(-P.L)}</b></div>`;
+    h += `<small style="color:#6a7a8c;line-height:1.6;display:block;margin-bottom:8px">אחרי כל ההכנסות שעוד ייכנסו (${m(P.co.incToCome)}), הקבועות שעוד יירדו (${m(P.co.fixLeft)}) וחיובי האשראי – ${P.L >= 0 ? `נשאר מרווח של ${m(P.L)} בתוך המסגרת.` : `החשבון יהיה ${m(-P.L)} מעבר למסגרת.`}${P.cut ? ` (כולל ${m(P.cut)} יעד להקטנת המינוס)` : ''}</small>`;
+  }
+  h += `<div class="kv"><span>תקרת הוצאות לחודש הזה${P.manual ? ' (קבעת)' : ''}</span><b>${m(Math.max(0, P.cap))}</b></div>
+    <div class="kv"><span>הוצאת עד עכשיו</span><b>${m(P.spent)}</b></div>
+    <div class="kv"><span>${P.rem >= 0 ? 'נשאר עד התקרה' : 'מעבר לתקרה'}</span><b class="${P.rem >= 0 ? 'pos' : 'neg'}">${m(Math.abs(P.rem))}</b></div>
+    ${P.rem > 0 && P.daysLeft ? `<small style="color:#6a7a8c;display:block">בערך ${m(P.rem / P.daysLeft)} ליום, ${P.daysLeft} ימים עד ${P.endLbl}</small>` : ''}
+    <div style="border-top:1px solid #e3e9f0;margin:10px 0"></div>
+    <b>מהחודש הבא – כל חודש</b>
+    <div class="kv"><span>נכנס (כולל מזומן)</span><b>${m(P.fx.inc)}</b></div>
+    <div class="kv"><span>יוצא בקבועות (משכנתא, הוראות קבע, מזומן)</span><b>${m(P.fx.out)}</b></div>
+    ${P.cut ? `<div class="kv"><span>יעד הקטנת מינוס</span><b>${m(P.cut)}</b></div>` : ''}
+    <div class="kv"><span>מותר לכל ההוצאות בכרטיסים ובקניות</span><b class="${P.monthly >= 0 ? 'pos' : 'neg'}">${m(P.monthly)}</b></div>
+    ${P.avgSp != null ? `<small style="color:#6a7a8c;line-height:1.6;display:block">${P.avgSp > P.monthly ? `בחודשים האחרונים הוצאת בממוצע ${m(P.avgSp)} – צריך לרדת בערך ב־${m(P.avgSp - P.monthly)} בחודש כדי שהמינוס לא יגדל.` : `בחודשים האחרונים הוצאת בממוצע ${m(P.avgSp)} – בתוך הגבול. כל מה שנשאר מקטין את המינוס.`}</small>` : ''}`;
+  return h;
+}
+function planReport(){
+  const P = spendPlan(), cs = capSet();
+  modal(`<div class="sb"><h3>דוח מצב – כמה מותר להוציא</h3><div id="prBody">${planHtml(P)}</div>
+    ${P.co ? `<div class="card" style="box-shadow:none;border:1.5px solid #e3e9f0;padding:10px;margin-top:10px"><b>מה אם אפקיד?</b><div style="display:flex;gap:6px;margin-top:6px"><input class="in" id="prDep" inputmode="decimal" placeholder="סכום ההפקדה" style="direction:ltr"></div><small style="color:#6a7a8c">רק כסף חדש – לא הכנסה שכבר רשומה בקבועות</small></div>` : ''}
+    <div class="card" style="box-shadow:none;border:1.5px solid #e3e9f0;padding:10px;margin-top:10px"><b>התראות תקרה</b>
+      <label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="cpOn"${cs.on ? ' checked' : ''}> להתריע כשמתקרבים לתקרה ההוצאות</label>
+      <label class="f" style="margin-top:8px">להתריע כשנשארים (₪, מופרד בפסיק)</label><input class="in" id="cpW" value="${cs.warn.join(', ')}" style="direction:ltr">
+      <label class="f" style="margin-top:8px">תקרה קבועה משלי לחודש (ריק = אוטומטית לפי החשבון)</label><input class="in" id="cpM" inputmode="numeric" value="${cs.manual || ''}" placeholder="אוטומטית: ${money(Math.max(0, P.autoCap))}" style="direction:ltr">
+      <label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="cpWk"${cs.weekly ? ' checked' : ''}> להציג לי את הדוח הזה פעם בשבוע</label>
+    </div></div>
+    <div class="sf"><div class="btns"><button class="btn" data-close>סגירה</button><button class="btn p" id="cpSave" style="flex:2">שמירה</button></div></div>`, ov => {
+    const dep = ov.querySelector('#prDep');
+    if (dep) dep.oninput = () => { const v = Math.abs(parseNum(dep.value) || 0); ov.querySelector('#prBody').innerHTML = planHtml(spendPlan(v)) + (v ? `<div class="tip" style="margin-top:8px">כך זה ייראה אחרי הפקדה של ${money(v)}.</div>` : ''); };
+    ov.querySelector('#cpSave').onclick = () => {
+      K.goal.capOn = ov.querySelector('#cpOn').checked; K.goal.capWeekly = ov.querySelector('#cpWk').checked;
+      K.goal.capWarn = ov.querySelector('#cpW').value.split(/[,\s]+/).map(x => Math.abs(parseNum(x) || 0)).filter(Boolean).slice(0, 4);
+      K.goal.capManual = Math.abs(parseNum(ov.querySelector('#cpM').value) || 0); K.goal.mt = Date.now();
+      localStorage.removeItem('kis_capf'); save(); closeModal(); renderAll(); toast('נשמר');
+    };
+  });
+}
+// דוח שבועי: פעם בשבוע, בפתיחה הראשונה
+function weeklyReport(){
+  try {
+    const cs = capSet(); if (!cs.weekly || !K.tx.length || !K.prof.done) return;
+    const last = +localStorage.getItem('kis_wrep') || 0;
+    if (!last){ localStorage.setItem('kis_wrep', Date.now()); return; }
+    if (Date.now() - last < 6.5 * 864e5 || document.getElementById('ov')) return;
+    localStorage.setItem('kis_wrep', Date.now()); planReport();
+  } catch(_) {}
+}
 function alertsFor(key){
   const out = [];
   const b = budgetFor(key), st = b.st;
@@ -1749,6 +1850,7 @@ function alertsFor(key){
     else if (A.balance < 0 && A.frame && room < A.frame * 0.15) out.push(['b', `${nm}קרוב מאוד לקצה המסגרת – נשארו רק ${money(room)} עד התקרה.`, 'כדאי לעצור הוצאות שאינן הכרחיות עד ההכנסה הבאה.', 'bank']);
     else if (A.balance < 0) out.push(['w', `${nm}החשבון במינוס של ${money(-A.balance)}${A.frame ? ` (מתוך מסגרת ${money(A.frame)})` : ''}.`, 'על מינוס משלמים ריבית – כל שקל שחוזר לפלוס חוסך כסף.', 'bank']);
   }
+  if (key === nowKey()){ const ca = capAlert(); if (ca) out.push(ca); }
   if (b.isNow && b.left < 0 && !cashOutlook(key)) out.push(['b', `בקצב הנוכחי החודש ייגמר בגירעון של ${money(-b.left)}.`, 'ההוצאות כבר עברו את מה שנשאר אחרי הקבועות והחיסכון.']);
   // 2. קטגוריות חריגות לעומת ממוצע 3 חודשים קודמים
   const prevKeys = [1, 2, 3].map(n => shiftKey(key, -n)).filter(k => monthsWithData().includes(k));
@@ -1875,6 +1977,7 @@ function bindHome(el){
   el.querySelectorAll('[data-al]').forEach(d => d.onclick = () => { const a = d.dataset.al;
     if (a === 'bank'){ const h = el.querySelector('#heroCalc'); if (h) h.click(); }
     else if (a === 'inst') instDetail();
+    else if (a === 'plan') planReport();
     else if (a.startsWith('cat:')){ txFilter = {cat: a.slice(4), key: curKey, q: '', src: ''}; show('tx'); }
     else if (a.startsWith('card:')){ const c = allCards().find(x => x.id === a.slice(5)); txFilter = {cat: '', key: 'all', q: c && c.card4 ? '' : '', src: 'card'}; show('tx'); } });
   el.querySelectorAll('[data-go]').forEach(r => r.onclick = () => r.dataset.go === 'imp' ? openImport() : r.dataset.go === 'wz' ? openWizard() : show('ins'));
@@ -2388,6 +2491,7 @@ function renderIns(){
   const maxBar = Math.max(1, ...stats.map(s => Math.max(s.inc, s.spend)));
   const r0 = cycleRange(months[0]), r1 = cycleRange(months[months.length - 1]);
   el.innerHTML = `
+    ${K.tx.length ? `<div class="card"><h3>כמה מותר להוציא <span class="r">עד ${spendPlan().endLbl}</span></h3>${planHtml(spendPlan())}<button class="btn" id="insPlan" style="width:100%;margin-top:10px">מה אם אפקיד? · הגדרת התראות</button></div>` : ''}
     <div class="seg" id="insP" style="margin-bottom:12px">${[[1, 'חודש'], [3, '3 חודשים'], [6, 'חצי שנה'], [0, 'הכול']].map(([n, l]) => `<button data-p="${n}" class="${insPeriod === n ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="hero" style="padding:16px">
       <div class="lbl">סיכום ${months.length === 1 ? r0.label : `${months.length} חודשים · ${HEB_M[r0.s.getMonth()]} – ${HEB_M[r1.s.getMonth()]} ${r1.s.getFullYear()}`}</div>
@@ -2427,6 +2531,7 @@ function renderIns(){
       ${topMerchants(stats).map(m => `<div class="row"><div class="tx2">${esc(m.n)}<small>${m.c} פעמים</small></div><b style="direction:ltr">${money(m.v)}</b></div>`).join('')}
     </div>`;
   el.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { insPeriod = +b.dataset.p; renderIns(); });
+  const ip = el.querySelector('#insPlan'); if (ip) ip.onclick = planReport;
   el.querySelectorAll('tr[data-cat]').forEach(r => r.onclick = () => { txFilter = {cat: r.dataset.cat, key: 'all', q: '', src: ''}; show('tx'); });
 }
 function topMerchants(stats){
@@ -2713,7 +2818,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && Da
 setInterval(() => { if (pendingUpd && !$('#ov') && !document.hidden) applyUpdate(); }, 15000);
 
 /* ---------- התחלה ---------- */
-function renderAll(){ if (curView === 'home') renderHome(); else if (curView === 'tx') renderTx(); else if (curView === 'ins') renderIns(); else if (curView === 'set') renderSet(); }
+let capT; function renderAll(){ if (curView === 'home') renderHome(); else if (curView === 'tx') renderTx(); else if (curView === 'ins') renderIns(); else if (curView === 'set') renderSet(); clearTimeout(capT); capT = setTimeout(capCheck, 700); }
 function whatsNew(){
   if (K.seenVersion === VERSION) return;
   const first = !K.seenVersion; K.seenVersion = VERSION; save(true);
@@ -2740,6 +2845,7 @@ renderHome();
 checkLoanLink();
 setSyncDot(K.sync && K.sync.code ? 'ok' : '');
 whatsNew();
+setTimeout(() => { if (!document.getElementById('ov')) { if (!capCheck()) weeklyReport(); } }, 3500);
 if (K.sync && K.sync.code) setTimeout(syncNow, 1200);
 setTimeout(checkUpdate, 2500);
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'}).catch(() => {});
