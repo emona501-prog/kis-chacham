@@ -163,8 +163,9 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '6.9';
+const VERSION = '7.0';
 const WHATSNEW = [
+  'מזומן שנכנס מעבר למתוכנן נספר כהשלמה לחריגה באשראי. "הפקדתי 800 מזומן בבנק" נרשם כהעברה ולא כהכנסה כפולה',
   'דוח מצב בתובנות: כמה מותר להוציא עד סוף החודש ובכל חודש, ובדיקה "מה אם אפקיד"',
   'התראות תקרה: כשנשארים 1,000 ו־500 ₪ עד תקרת ההוצאות, וכשעוברים אותה',
   'הוספה מהירה מזהה קנייה שכבר רשומה ולא מוסיפה אותה פעמיים',
@@ -1658,6 +1659,13 @@ function statDetail(kind, key){
 }
 // התמונה בבנק: כמה מקום יש עד המסגרת בסוף החודש – אחרי חיובי אשראי שעוד ירדו, הכנסות וקבועות שעוד יבואו
 // מעטפת מזומן: קניות במזומן שרשמתם החודש יורדות מ"קניות לבית במזומן" – כדי לא לספור אותן פעמיים
+// מזומן בחודש: מה שנרשם שנכנס במזומן, מול המזומן הצפוי (קבועות במזומן), פחות מה שהופקד לבנק
+function cashFlow(key){
+  const fx = fixedTotals(), cyc = K.tx.filter(t => txCycle(t) === key);
+  const cashIn = cyc.filter(t => t.manual && !t.inBank && !t.inCard && t.amt > 0 && t.cat !== 'internal').reduce((a, t) => a + t.amt, 0);
+  const dep = cyc.filter(t => t.fromCash && t.amt > 0).reduce((a, t) => a + t.amt, 0);
+  return {cashIn, exp: fx.cashInc, dep, extra: Math.max(0, cashIn - fx.cashInc - dep)};
+}
 function cashEnvelope(key){
   const spent = -K.tx.filter(t => t.manual && !t.inBank && !t.inCard && t.amt < 0 && txCycle(t) === key).reduce((a, t) => a + t.amt, 0);
   const env = K.fixed.filter(f => f.type === 'out' && f.cash && f.cat !== 'save'), total = env.reduce((a, f) => a + (+f.amount || 0), 0);
@@ -1691,8 +1699,9 @@ function cashOutlook(key){
   const back = d => ymd(new Date(new Date(d) - 864e5));
   let cards = 0, manualBank = 0, cardsBill = 0, cardsNext = 0; const endS = ymd(cycleRange(key).e);
   for (const t of K.tx){
-    if (t.src === 'bank'){ if (t.manual && t.d > balDate) manualBank += t.amt; continue; }
+    if (t.src === 'bank') continue; // תנועה ידנית מהבנק כבר עדכנה את היתרה כשנרשמה
     if (t.cat === 'internal') continue;
+    if (t.manual && !t.inCard) continue; // מזומן – לא עובר בבנק ולא בכרטיס
     const late = t.chg ? t.chg > balDate : debitIss.has(t.src) ? t.d >= back(balDate) : (t.pend || t.manual ? t.d >= back(balDate) || t.pend : t.d > balDate);
     if (!late) continue;
     cards += t.amt;
@@ -1702,7 +1711,8 @@ function cashOutlook(key){
   const txs = K.tx.filter(t => txCycle(t) === key && t.amt > 0);
   const gotIt = f => txs.some(t => fmatch(t.desc, f.match || mkey(f.name).split(' ')[0]));
   const incList = K.fixed.filter(f => f.type === 'in' && !f.cash && !gotIt(f));
-  const bf = budgetFor(key), stInc = bf.st.inc + bf.fx.cashInc;
+  // רק הכנסות שעוברות בבנק (מזומן נספר בנפרד ב־cashFlow)
+  const bf = budgetFor(key), stInc = bf.st.inc - cashFlow(key).cashIn + bf.fx.cashInc;
   // לא יותר ממה שחסר עד ההכנסה הצפויה של החודש (כדי לא לספור פעמיים הכנסה שכבר נכנסה בשם אחר)
   const incToCome = Math.max(0, Math.min(incList.reduce((s, f) => s + (+f.amount || 0), 0), bf.expInc - stInc));
   const lp = leftPicture(key), nonLoan = lp.nonLoanBank, loanLeft = lp.loanLeft;
@@ -1729,7 +1739,8 @@ function budgetFor(key){
   const expInc = (incCapped ? ih.avg : bankInc) + fx.cashInc;
   // חודש שעבר ויש עליו דף בנק: רק מה שקרה בפועל – נכנס פחות יצא
   const actual = !isNow && st.hasBank && !st.est;
-  const income = actual ? st.inc : Math.max(expInc, st.inc + fx.cashInc);
+  const cIn = cashFlow(key).cashIn;
+  const income = actual ? st.inc : Math.max(expInc, st.inc + Math.max(0, fx.cashInc - cIn));
   const save = actual ? 0 : Math.round(income * (+K.goal.savePct || 0) / 100);
   // הוצאות קבועות שעוד לא ירדו = קבועות פחות מה שזוהה כקבוע
   const fixedLeft = actual ? 0 : leftPicture(key).all;
@@ -1748,7 +1759,9 @@ function spendPlan(dep){
   const key = nowKey(), b = budgetFor(key), fx = fixedTotals(), co = cashOutlook(key);
   const inMinus = co && co.bal < 0, cut = inMinus ? (+K.goal.minusCut || 0) : 0;
   const budL = inMinus ? b.left + b.save - cut : b.left, bankL = co ? co.end - cut : Infinity;
-  const L = (co ? Math.min(budL, bankL) : b.left) + (+dep || 0);
+  const cf = cashFlow(key), extra = cf.extra;
+  // מזומן שנכנס מעבר לצפוי משלים חריגה באשראי/בבנק
+  const L = (co ? Math.min(budL, bankL + extra) : b.left) + (+dep || 0);
   // הוצאות משתנות בלבד (בלי משכנתא/הוראות קבע שכבר ירדו – הן כבר בחישוב הקבועות)
   const spent = Math.max(0, (b.st.spend || 0) - (b.st.fixedSpent || 0));
   const cs = capSet(), autoCap = Math.round(spent + L);
@@ -1757,7 +1770,7 @@ function spendPlan(dep){
   const prevK = [1, 2, 3].map(n => shiftKey(key, -n)).filter(k => monthsWithData().includes(k));
   const avgSp = prevK.length ? Math.round(prevK.map(k => { const m = monthStats(k); return m.spend - m.fixedSpent; }).reduce((a, c) => a + c, 0) / prevK.length) : null;
   const e = b.r.e, endLbl = `${e.getDate()}/${e.getMonth() + 1}`;
-  return {key, b, co, cut, L, spent, cap, autoCap, manual: !!cs.manual, rem, monthly, avgSp, endLbl, fx, daysLeft: b.daysLeft};
+  return {key, b, co, cut, extra, cf, L, spent, cap, autoCap, manual: !!cs.manual, rem, monthly, avgSp, endLbl, fx, daysLeft: b.daysLeft};
 }
 function capLevel(rem){ const w = capSet().warn; if (rem <= 0) return w.length + 1; let l = 0; w.forEach((x, i) => { if (rem <= x) l = i + 1; }); return l; }
 function capAlert(){
@@ -1794,7 +1807,8 @@ function planHtml(P){
     h += P.L >= 0
       ? `<div class="kv"><span>מותר להוציא עוד עד ${P.endLbl}</span><b class="pos">${m(P.L)}</b></div>`
       : `<div class="kv"><span>חסר כדי לא לחרוג עד ${P.endLbl}</span><b class="neg">${m(-P.L)}</b></div>`;
-    h += `<small style="color:#6a7a8c;line-height:1.6;display:block;margin-bottom:8px">אחרי כל ההכנסות שעוד ייכנסו (${m(P.co.incToCome)}), הקבועות שעוד יירדו (${m(P.co.fixLeft)}) וחיובי האשראי – ${P.L >= 0 ? `נשאר מרווח של ${m(P.L)} בתוך המסגרת.` : `החשבון יהיה ${m(-P.L)} מעבר למסגרת.`}${P.cut ? ` (כולל ${m(P.cut)} יעד להקטנת המינוס)` : ''}</small>`;
+    if (P.extra) h += `<div class="kv"><span>מזומן שנכנס מעבר למתוכנן</span><b class="pos">+${m(P.extra)}</b></div>`;
+    h += `<small style="color:#6a7a8c;line-height:1.6;display:block;margin-bottom:8px">${P.extra ? `נכנסו ${m(P.cf.cashIn)} במזומן במקום ${m(P.cf.exp)} – ה־${m(P.extra)} הנוספים משלימים את מה שהוצאת באשראי. ` : ''}אחרי כל ההכנסות שעוד ייכנסו (${m(P.co.incToCome)}), הקבועות שעוד יירדו (${m(P.co.fixLeft)}) וחיובי האשראי – ${P.L >= 0 ? `נשאר מרווח של ${m(P.L)} בתוך המסגרת.` : `החשבון יהיה ${m(-P.L)} מעבר למסגרת.`}${P.cut ? ` (כולל ${m(P.cut)} יעד להקטנת המינוס)` : ''}</small>`;
   }
   h += `<div class="kv"><span>תקרת הוצאות לחודש הזה${P.manual ? ' (קבעת)' : ''}</span><b>${m(Math.max(0, P.cap))}</b></div>
     <div class="kv"><span>הוצאת עד עכשיו</span><b>${m(P.spent)}</b></div>
@@ -2173,6 +2187,8 @@ function qParseOne(t){
   if (!desc) desc = /הפקד/.test(raw) ? 'הפקדה' : /משכתי/.test(raw) ? 'משיכת מזומן' : inc ? 'הכנסה' : 'הוצאה';
   if (/ביט|bit|פייבוקס|paybox/i.test(raw) && !/ביט|פייבוקס/.test(desc)) desc += /פייבוקס|paybox/i.test(raw) ? ' (פייבוקס)' : ' (ביט)';
   const amount = inc ? amt : -amt, pay = inc && !/מזומן/.test(raw) ? 'bank' : qPay(raw);
+  // "הפקדתי 800 מזומן בבנק" – כסף שכבר נספר כמזומן עובר לבנק: לא הכנסה חדשה
+  if (amount > 0 && /הפקד/.test(raw) && /מזומן/.test(raw)) return {desc: desc || 'הפקדת מזומן לבנק', amt: amount, d: qDate(raw), pay: 'bank', cat: 'internal', fromCash: true, raw};
   return {desc, amt: amount, d: qDate(raw), pay, cat: categorize(desc, amount, '', pay === 'bank' ? 'bank' : 'card'), raw};
 }
 function qSplit(text){
@@ -2314,7 +2330,7 @@ function qReview(items, partial){
       for (const x of items){
         const a = x._a ?? Math.abs(x.amt); if (!a) continue;
         const amt = (x._t || (x.amt > 0 ? 'in' : 'out')) === 'in' ? a : -a, bank = x.pay === 'bank';
-        K.tx.push({id: 'm' + uid(), d: x.d, desc: x.desc, amt, src: bank ? 'bank' : x.pay === 'card' ? 'card' : 'other', card4: x.card4 || undefined, manual: true, inBank: bank, inCard: x.pay === 'card', cat: x.cat, note: x.card4 ? 'מהודעת SMS' : 'נוסף בכתיבה מהירה', imp: '', mt: now});
+        K.tx.push({id: 'm' + uid(), d: x.d, desc: x.desc, amt, src: bank ? 'bank' : x.pay === 'card' ? 'card' : 'other', card4: x.card4 || undefined, manual: true, inBank: bank, inCard: x.pay === 'card', cat: x.cat, fromCash: x.fromCash || undefined, note: x.card4 ? 'מהודעת SMS' : x.fromCash ? 'הפקדת מזומן' : 'נוסף בכתיבה מהירה', imp: '', mt: now});
         if (bank && K.acct.balance != null && (!K.acct.balDate || x.d >= K.acct.balDate)) balCh += amt;
         // לומדים: בית העסק הזה שייך לקטגוריה שנבחרה
         const k = mkey(x.desc); if (k && x.cat !== categorize(x.desc, amt, '', 'card')) K.rules[k] = {cat: x.cat, mt: now};
