@@ -162,8 +162,9 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '6.4';
+const VERSION = '6.5';
 const WHATSNEW = [
+  'רישום אוטומטי: מזהה יותר סוגי התראות תשלום מהטלפון, ובהגדרות אפשר לראות התראות שלא זוהו ולהוסיף אותן בלחיצה',
   'שיפורים ותיקוני באגים',
   'חיפוש במסך הבית: כותבים בזק, גולן או ביטוח לאומי – ורואים את כל ההכנסות וההוצאות שלו בכל החודשים, עם סיכום וממוצע לחודש',
   'קנייה שמסיימים בסל חכם נרשמת כאן לבד – במזומן או בכרטיס, לפי מה שסימנתם',
@@ -2092,8 +2093,9 @@ async function qParseAI(text){
 // התראה מהארנק (Google Wallet / Samsung) או מאפליקציית הכרטיס – מגיעה מאפליקציית האנדרואיד
 function notifParse(n){
   const title = String(n.title || '').trim(), text = String(n.text || '').trim(), all = title + ' ' + text;
-  const wallet = /wallet|spay/i.test(n.pkg || '');
-  if (!wallet){ const r = smsParse(all); if (r) r.d = n.time ? ymd(new Date(n.time)) : r.d; return r; }
+  // Google Pay מציג לפעמים את ההתראה דרך "שירותי Google Play" (com.google.android.gms) ולא מהארנק עצמו
+  const wallet = /wallet|spay|google\.android\.gms|paisa|walletnfc/i.test(n.pkg || '');
+  if (!wallet){ const r = smsParse(all); if (r){ r.d = n.time ? ymd(new Date(n.time)) : r.d; return r; } if (!/(?:•|\*|·){2,}\s*\d{4}|Max|מקס|כאל|Visa|ויזה|Mastercard|מאסטרקארד|ארנק|Wallet/i.test(all)) return null; }
   if (/נדח|סורב|declin|failed|נכשל/i.test(all)) return null;
   const am = all.match(/(?:₪|ILS|NIS)\s*([\d,]+(?:\.\d+)?)/) || all.match(/([\d,]+(?:\.\d+)?)\s*(?:₪|ש"ח|ש״ח|ILS|NIS)/);
   if (!am) return null;
@@ -2114,6 +2116,18 @@ function dedupeSal(){
   }
   return n;
 }
+// התראות שנקלטו ולא זוהו כקנייה – נשמרות לבדיקה בהגדרות
+function nlogGet(){ try { return JSON.parse(localStorage.getItem('kis_nlog') || '[]'); } catch(_) { return []; } }
+function nlogAdd(n){ try { const l = nlogGet().filter(x => x.id !== n.id); l.unshift({id: n.id, pkg: n.pkg, title: n.title, text: n.text, time: n.time}); localStorage.setItem('kis_nlog', JSON.stringify(l.slice(0, 15))); } catch(_) {} }
+function nlogShow(){
+  const l = nlogGet();
+  modal(`<div class="sb"><h3>התראות שלא זוהו</h3><small style="color:#6a7a8c;display:block;margin-bottom:8px">אלה התראות תשלום שנקלטו אבל לא הובנו. לוחצים על התראה כדי להוסיף אותה, ואפשר לצלם את המסך ולשלוח לתיקון.</small>
+    ${l.length ? l.map((x, i) => `<div class="card" data-nl="${i}" style="box-shadow:none;border:1.5px solid #e3e9f0;padding:10px;cursor:pointer"><b>${esc(x.title || '')}</b><div style="font-size:14px">${esc(x.text || '')}</div><small style="color:#9aa8b6;direction:ltr;display:block;text-align:left">${esc(x.pkg || '')} · ${x.time ? new Date(x.time).toLocaleString('he-IL') : ''}</small></div>`).join('') : '<div class="empty">אין – כל ההתראות זוהו</div>'}
+    </div><div class="sf"><div class="btns"><button class="btn" data-close>סגירה</button>${l.length ? '<button class="btn" id="nlClr">ניקוי הרשימה</button>' : ''}</div></div>`, ov => {
+    ov.querySelectorAll('[data-nl]').forEach(c => c.onclick = () => { const x = l[+c.dataset.nl]; closeModal(); quickText(((x.title || '') + ' ' + (x.text || '')).replace(/[₪]/g, ' שקל ')); });
+    const cl = ov.querySelector('#nlClr'); if (cl) cl.onclick = () => { localStorage.removeItem('kis_nlog'); closeModal(); renderAll(); };
+  });
+}
 window.kisNativeTick = function(){
   if (!window.KisNative || !K) return;
   let list = []; try { list = JSON.parse(KisNative.pending() || '[]'); } catch(_) { return; }
@@ -2121,7 +2135,7 @@ window.kisNativeTick = function(){
   const seen = new Set(K.tx.map(t => t.nid).filter(Boolean)), done = [], added = [], now = Date.now();
   for (const n of list){
     done.push(n.id); if (seen.has(n.id)) continue;
-    const x = notifParse(n); if (!x) continue;
+    const x = notifParse(n); if (!x){ nlogAdd(n); continue; }
     const src = x.card4 && c4map()[x.card4] || (/מקס|max/i.test(n.title + n.text) ? 'max' : /כאל|cal/i.test(n.title + n.text) ? 'cal' : 'card');
     // אותה קנייה שכבר נרשמה (למשל גם מהארנק וגם ב־SMS) – לא פעמיים
     if (K.tx.some(t => t.manual && t.inCard && Math.abs(t.amt - x.amt) < 0.01 && t.d === x.d && (t.desc === x.desc || t.nid || t.sal))) continue;
@@ -2396,7 +2410,7 @@ function renderSet(){
   const sal = salState(), salCode = sal && sal.sync && sal.sync.code;
   el.innerHTML = `
     <div class="card"><div class="row"><div class="tx2"><b>שאלון היכרות</b><small>${K.prof.done ? 'מולא – אפשר לעדכן בכל זמן' : 'כמה שאלות קצרות כדי שהחישובים יהיו מדויקים'}</small></div><button class="btn p" id="sWz" style="padding:9px 14px">${K.prof.done ? 'עדכון' : 'למילוי'}</button></div></div>
-    ${window.KisNative ? `<div class="card"><div class="row"><div class="tx2"><b>רישום קניות אוטומטי</b><small>${KisNative.hasAccess() ? 'פעיל – כל תשלום בארנק או הודעה מהכרטיס נרשמים לבד' : 'כבוי – צריך לאשר פעם אחת "גישה להתראות"'}</small></div>${KisNative.hasAccess() ? '<span style="color:#1e8a5a;font-weight:700">פעיל</span>' : '<button class="btn p" id="naOn">הפעלה</button>'}</div></div>` : ''}
+    ${window.KisNative ? `<div class="card"><div class="row"><div class="tx2"><b>רישום קניות אוטומטי</b><small>${KisNative.hasAccess() ? 'פעיל – כל תשלום בארנק או הודעה מהכרטיס נרשמים לבד' : 'כבוי – צריך לאשר פעם אחת "גישה להתראות"'}</small></div>${KisNative.hasAccess() ? '<span style="color:#1e8a5a;font-weight:700">פעיל</span>' : '<button class="btn p" id="naOn">הפעלה</button>'}</div>${nlogGet().length ? `<button class="btn" id="nlShow" style="width:100%;margin-top:8px">${nlogGet().length} התראות שלא זוהו – לבדיקה</button>` : ''}</div>` : ''}
     <div class="card" id="fxBox"><h3>הכנסות והוצאות קבועות <span class="r">נטו ${money(fx.inc - fx.out, true)}</span></h3>
       ${K.fixed.length ? ['in', 'out'].map(tp => { const L = K.fixed.filter(f => f.type === tp); if (!L.length) return ''; const tot = L.reduce((a, f) => a + (+f.amount || 0), 0); return `<details class="fxd"${openFx[tp] ? ' open' : ''} data-fxd="${tp}"><summary><span>${tp === 'in' ? 'הכנסות קבועות' : 'הוצאות קבועות'} <small>(${L.length})</small></span><b class="${tp === 'in' ? 'pos' : 'neg'}">${money(tp === 'in' ? tot : -tot)}</b></summary>${L.map(f => `<div class="row" data-fx="${f.id}"><div class="tx2">${esc(f.name)}<small>${tp === 'in' ? 'הכנסה' : CATMAP[f.cat || 'other'].name}${f.cash ? ' · במזומן' : ''}${f.var ? ' · משתנה (ממוצע חודשי)' : ''}${f.day ? ` · בערך ב־${f.day} לחודש` : ''}${f.match ? ` · מזוהה לפי "${esc(f.match)}"` : ''}</small></div><b class="${tp === 'in' ? 'pos' : 'neg'}" style="direction:ltr">${money(tp === 'in' ? +f.amount : -f.amount)}</b></div>`).join('')}</details>`; }).join('') : '<div class="empty" style="padding:10px">עוד לא הוגדרו. מוסיפים כאן את מה שנכנס ויוצא כל חודש בערך באותו סכום.</div>'}
       <div class="btns"><button class="btn g" data-addfx="in">+ הכנסה</button><button class="btn r" data-addfx="out">+ הוצאה</button></div>
@@ -2456,6 +2470,7 @@ function renderSet(){
   el.querySelector('#sKey').onchange = e => { K.settings.aiKey = e.target.value.trim(); save(true); toast('נשמר'); };
   el.querySelectorAll('[data-addfx]').forEach(b => b.onclick = () => editFixed(null, b.dataset.addfx));
   const na = el.querySelector('#naOn'); if (na) na.onclick = () => KisNative.openAccess();
+  const nls = el.querySelector('#nlShow'); if (nls) nls.onclick = nlogShow;
   el.querySelectorAll('[data-fxd]').forEach(d => d.ontoggle = () => { openFx[d.dataset.fxd] = d.open; });
   el.querySelectorAll('[data-fx]').forEach(r => r.onclick = () => /^cash_/.test(r.dataset.fx) ? cashSetup() : editFixed(r.dataset.fx));
   el.querySelectorAll('[data-delimp]').forEach(b => b.onclick = () => {
