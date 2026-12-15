@@ -164,8 +164,9 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '7.9';
+const VERSION = '8.0';
 const WHATSNEW = [
+  'שיפורים ותיקוני באגים',
   'אפשר להוסיף קטגוריות משלכם – בעריכת תנועה לוחצים "+ קטגוריה חדשה"',
   'שיפורים ותיקוני באגים',
   'שיפורים ותיקוני באגים',
@@ -301,7 +302,7 @@ const KW = [
   ['bills', /חברת החשמל|חשמל לישראל|חח"י|iec|הגיחון|מי |מים|תאגיד|עיריי|ארנונה|אמישראגז|פזגז|סופרגז|גז |ועד בית|דמי ניהול בניין|מי אביבים|מי שבע|מי רעננה|electric|גיחון/i],
   ['insur', /ביטוח(?! לאומי)|הראל|מגדל|כלל |הפניקס|מנורה|איילון|הכשרה|ביטוח ישיר|direct|שומרה|ליברה|libra|wesure|aig/i],
   ['kids', /גן |גני |גני$|גנים |גנון|מכללה|מכללת|אוניברסיט|קורס |לימודי |צהרון|מעון|בית ספר|בי"ס|ישיבה|תלמוד תורה|ת"ת|סמינר|חוגים|חוג |צעצוע|טויס|toys|שילב|כרמל טויס|אגם|מטפלת|בייביסיטר|קייטנה|ספרי לימוד/i],
-  ['cloth', /בגדים|בגד |פוקס|fox|קסטרו|castro|h&m|זארה|zara|גולף|golf|רנואר|renuar|טרמינל|נעל|shoes|מגפר|עדיקה|adika|תמנון|אמריקן איגל|נייק|nike|אדידס|adidas|ביגוד|אופנה|יוניקלו|מנגו|mango|הודיס|הוניגמן|לאקוסט|סקופ|גלי |פול אנד בר|לב בגד/i],
+  ['cloth', /children'?s place|בגדים|בגד |פוקס|fox|קסטרו|castro|h&m|זארה|zara|גולף|golf|רנואר|renuar|טרמינל|נעל|shoes|מגפר|עדיקה|adika|תמנון|אמריקן איגל|נייק|nike|אדידס|adidas|ביגוד|אופנה|יוניקלו|מנגו|mango|הודיס|הוניגמן|לאקוסט|סקופ|גלי |פול אנד בר|לב בגד/i],
   ['home', /ace|אייס|איס |הום סנטר|home center|איקאה|ikea|ksp|באג |bug |מחסני חשמל|אייבורי|ivory|ש\. ?ושות|ריהוט|רהיט|כלי בית|נעמן|naaman|פלטפורמה|גולד|מטבחים|טמבור|כלבו|max stock|מקס סטוק|ריהוט|שטיח|וילון|אינטרסטיל|יודה|home/i],
   ['online', /aliexpress|עליאקספרס|amazon|אמזון|ebay|shein|שיין|temu|טמו|iherb|asos|next |paypal|פייפאל|wish/i],
   ['subs', /netflix|נטפליקס|spotify|ספוטיפיי|apple\.com|itunes|google|youtube|disney|דיסני|icloud|microsoft|adobe|openai|chatgpt|anthropic|claude|canva|dropbox|zoom|סלקום tv|yes plus|פרטנר tv|nowtv|זאפ|מנוי/i],
@@ -329,7 +330,7 @@ function defaults(){
 }
 function load(){
   let s = null; try { s = JSON.parse(localStorage.getItem(LS)); } catch(_) {}
-  K = Object.assign(defaults(), s || {}); applyUcats();
+  K = Object.assign(defaults(), s || {}); applyUcats(); for (const k in K.rules || {}) if (isGenericDesc(k)){ delete K.rules[k]; }
   for (const k of ['acct','goal','cfg','settings','onb','prof']) K[k] = Object.assign(defaults()[k], K[k] || {});
   let ch = 0; for (const t of K.tx || []) if (t.inst && t.inst[0] > 1 && !t.od && t.src !== 'bank'){ instShift(t); t.mt = Date.now(); ch++; }
   // תיקון חד־פעמי: "עירייה וממשלה" של מקס סווג בטעות כחשבונות בית (גני ילדים, מכללות, דרכונים…)
@@ -386,6 +387,9 @@ function goBack(){
 }
 function updBack(){ const b = $('#hBack'); if (b) b.style.display = navStack.length || curView !== 'home' ? '' : 'none'; }
 function normDesc(s){ return String(s || '').replace(/[‎‏"'`״׳]/g, '').replace(/\s+/g, ' ').trim(); }
+// תיאור כללי בלי שם בית עסק – אסור ללמוד ממנו כלל לכל התנועות
+const GENERIC_DESC = /^(רכישה בכרטיס|קנייה בארנק|קנייה ב־Apple Pay|רכישה|קנייה|עסקה)$/;
+function isGenericDesc(d){ return GENERIC_DESC.test(normDesc(d)); }
 function mkey(s){ return normDesc(s).toLowerCase().replace(/[0-9#*\/\\\-_.:,()]+/g, ' ').replace(/\s+/g, ' ').trim().split(' ').slice(0, 3).join(' '); }
 function cardIssuer(s){ for (const [id, rx] of CARD_ISSUERS) if (rx.test(s)) return id; return ''; }
 function ymOf(d){ return d.slice(0, 7); }
@@ -417,7 +421,7 @@ function shiftKey(key, n){ let [y, m] = key.split('-').map(Number); m += n; whil
 /* ---------- קטלוג ---------- */
 function categorize(desc, amt, hint, src){
   const k = mkey(desc);
-  if (K.rules[k] && K.rules[k].cat) return K.rules[k].cat;
+  if (K.rules[k] && K.rules[k].cat && !isGenericDesc(desc)) return K.rules[k].cat;
   const d = normDesc(desc);
   const fm = amt < 0 && K.fixed.find(f => f.type === 'out' && fmatch(d, f.match)); if (fm && fm.cat) return fm.cat;
   if (src === 'bank' && cardIssuer(d) && amt < 0 && !/הלוואה/.test(d)) return 'cardpay';
@@ -2343,6 +2347,8 @@ function smsParse(text){
   const amt = parseNum(am[1]); if (!amt) return null;
   const c4 = (t.match(/(?:המסתיים|שמסתיים|מסתיים)\s*(?:ב-?|בספרות)?\s*(\d{4})/) || t.match(/כרטיס[^\d]{0,25}(\d{4})\b/) || [])[1] || '';
   let desc = (t.match(/(?:בבית העסק|בבית עסק|בית עסק|אצל|ב-(?!\s*\d))\s*([^\d,.\n][^,.\n]{1,39}?)(?:\s+(?:בתאריך|ביום|בסך|סך|לפרטים|ב-\d|בכרטיס|חייב|בכרטיסך)|[,.]|$)/) || t.match(/בסך [\d,.]+\s*ש"?ח\s*ב-?\s*([A-Za-z][A-Za-z0-9 .'&-]{1,30})/) || [])[1] || '';
+  if (!desc){ const mm = t.match(/(?:ש"ח|ש״ח|₪|שח)\s*ב-?\s*(?!כרטיס)(.+?)\s*(?:המסתיים|שמסתיים|לפרטים|$)/);
+    if (mm){ let w = mm[1].replace(/בכרטיסך|בכרטיס/g, ' ').replace(/\s+/g, ' ').trim(); const en = w.match(/[A-Za-z][A-Za-z0-9&'.-]*(?:\s+[A-Za-z0-9&'.-]+)+/); desc = en ? en[0] : w; } }
   desc = normDesc(desc.replace(/^ב-?/, '').replace(/\d{1,2}[\/.]\d{1,2}.*/, '')).trim() || 'רכישה בכרטיס';
   const dm = t.match(/(?:^|[^\d.,])(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?(?![\d.])/);
   let d = ymd(new Date()); if (dm && +dm[2] >= 1 && +dm[2] <= 12 && +dm[1] >= 1 && +dm[1] <= 31){ const y = dm[3] ? (dm[3].length === 2 ? '20' + dm[3] : dm[3]) : new Date().getFullYear(); const x = `${y}-${pad(+dm[2])}-${pad(+dm[1])}`; if (x <= ymd(new Date()) && /^\d{4}-\d\d-\d\d$/.test(x)) d = x; }
@@ -2398,7 +2404,7 @@ function qReview(items, partial){
         K.tx.push({id: 'm' + uid(), d: x.d, desc: x.desc, amt, src: bank ? 'bank' : x.pay === 'card' ? 'card' : 'other', card4: x.card4 || undefined, manual: true, inBank: bank, inCard: x.pay === 'card', cat: x.cat, fromCash: x.fromCash || undefined, note: x.card4 ? 'מהודעת SMS' : x.fromCash ? 'הפקדת מזומן' : 'נוסף בכתיבה מהירה', imp: '', mt: now});
         if (bank && K.acct.balance != null && (!K.acct.balDate || x.d >= K.acct.balDate)) balCh += amt;
         // לומדים: בית העסק הזה שייך לקטגוריה שנבחרה
-        const k = mkey(x.desc); if (k && x.cat !== categorize(x.desc, amt, '', 'card')) K.rules[k] = {cat: x.cat, mt: now};
+        const k = mkey(x.desc); if (k && !isGenericDesc(x.desc) && x.cat !== categorize(x.desc, amt, '', 'card')) K.rules[k] = {cat: x.cat, mt: now};
       }
       if (balCh){ K.acct.balance = Math.round((K.acct.balance + balCh) * 100) / 100; K.acct.mt = now; }
       save(); closeModal(); const qi = $('#qIn'); if (qi) qi.value = ''; renderAll();
@@ -2515,8 +2521,8 @@ function txRow(t, cdm){
 }
 function editTx(id){
   const t = K.tx.find(x => x.id === id); if (!t) return;
-  const mk = mkey(t.desc);
-  const same = K.tx.filter(x => mkey(x.desc) === mk).length;
+  const mk = mkey(t.desc), gen = isGenericDesc(t.desc);
+  const same = gen ? 1 : K.tx.filter(x => mkey(x.desc) === mk).length;
   modal(`<div class="sb"><h3>${esc(t.desc)}</h3>
     <div class="kv"><span>תאריך</span><span>${fmtD(t.d)}${t.chg && t.chg !== t.d ? ` (חיוב ${fmtD(t.chg)})` : ''}</span></div>
     <div class="kv"><span>סכום</span><span class="${t.amt > 0 ? 'pos' : 'neg'}">${money(t.amt, true)}</span></div>
@@ -2531,7 +2537,7 @@ function editTx(id){
       <label style="display:flex;gap:8px;align-items:center;font-size:15px"><input type="checkbox" id="etMs" ${isMaaser(t) ? 'checked' : ''}> להחשיב למעשרות</label>
       ${same > 1 ? `<label style="display:flex;gap:8px;align-items:center;margin-top:6px;font-size:14px;color:#6a7a8c"><input type="checkbox" id="etMsAll" checked> לכל התנועות של "${esc(mk)}" (גם בעתיד)</label>` : ''}
     </div>` : ''}
-    ${same > 1 ? `<label style="display:flex;gap:8px;align-items:center;margin-top:12px;font-size:14.5px"><input type="checkbox" id="etAll" checked> להחיל על כל ${same} התנועות של "${esc(mk)}" ולזכור לפעם הבאה</label>` : `<label style="display:flex;gap:8px;align-items:center;margin-top:12px;font-size:14.5px"><input type="checkbox" id="etAll" checked> לזכור לפעם הבאה</label>`}
+    ${same > 1 ? `<label style="display:flex;gap:8px;align-items:center;margin-top:12px;font-size:14.5px"><input type="checkbox" id="etAll" checked> להחיל על כל ${same} התנועות של "${esc(mk)}" ולזכור לפעם הבאה</label>` : (gen ? `<input type="checkbox" id="etAll" hidden><p style="margin:12px 0 0;font-size:13.5px;color:#6a7a8c">אין כאן שם של בית עסק, לכן השינוי חל רק על התנועה הזו.</p>` : `<label style="display:flex;gap:8px;align-items:center;margin-top:12px;font-size:14.5px"><input type="checkbox" id="etAll" checked> לזכור לפעם הבאה</label>`)}
     </div><div class="sf"><div class="btns"><button class="btn r" id="etDel">מחיקה</button><button class="btn" data-close>סגירה</button></div></div>`, ov => {
     ov.querySelector('#etNewCat').onclick = () => { const all = ov.querySelector('#etAll').checked; ucatModal(t.amt > 0, id => { const now = Date.now();
       if (all){ K.rules[mk] = {cat: id, mt: now}; K.tx.forEach(x => { if (mkey(x.desc) === mk){ x.cat = id; x.mt = now; } }); } else { t.cat = id; t.mt = now; }
