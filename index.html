@@ -164,8 +164,9 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '7.8';
+const VERSION = '7.9';
 const WHATSNEW = [
+  'אפשר להוסיף קטגוריות משלכם – בעריכת תנועה לוחצים "+ קטגוריה חדשה"',
   'שיפורים ותיקוני באגים',
   'שיפורים ותיקוני באגים',
   'תנועות אחרונות במסך הבית – לפי ימים (היום, אתמול, שלשום), עם מקור כל תנועה',
@@ -255,6 +256,37 @@ const CATS = [
 const CATMAP = Object.fromEntries(CATS.map(([id, n, c]) => [id, {id, name: n, color: c}]));
 const INCOME_CATS = ['salary','allow','incother','partner'];
 const NOSPEND = ['cardpay','save','internal'];
+// קטגוריות שהמשתמש הוסיף בעצמו (מסונכרנות בין הטלפונים)
+const UCOLORS = ['#e67e22','#2980b9','#8e44ad','#16a085','#c0392b','#d35400','#27ae60','#2c3e50','#f39c12','#7d3c98','#1abc9c','#e84393'];
+function applyUcats(){
+  for (let i = CATS.length - 1; i >= 0; i--) if (CATS[i][0].startsWith('u_')){ delete CATMAP[CATS[i][0]]; CATS.splice(i, 1); }
+  for (let i = INCOME_CATS.length - 1; i >= 0; i--) if (INCOME_CATS[i].startsWith('u_')) INCOME_CATS.splice(i, 1);
+  const L = Object.entries((K && K.ucats) || {}).filter(([, u]) => !u.del).sort((a, b) => (a[1].at || 0) - (b[1].at || 0));
+  for (const [id, u] of L){
+    const row = [id, u.name, u.color];
+    if (u.inc){ CATS.push(row); INCOME_CATS.push(id); } else CATS.splice(CATS.findIndex(c => c[0] === 'other'), 0, row);
+    CATMAP[id] = {id, name: u.name, color: u.color, user: true};
+  }
+}
+function addUcat(name, inc){
+  name = (name || '').trim(); if (!name) return null;
+  const ex = CATS.find(c => c[1] === name); if (ex) return ex[0];
+  K.ucats = K.ucats || {};
+  const id = 'u_' + Date.now().toString(36), n = Object.keys(K.ucats).length, now = Date.now();
+  K.ucats[id] = {name, color: UCOLORS[n % UCOLORS.length], inc: !!inc, at: now, mt: now};
+  applyUcats(); return id;
+}
+function ucatModal(inc, done){
+  modal(`<div class="sb"><h3>קטגוריה חדשה</h3>
+    <label class="f">שם הקטגוריה</label><input class="in" id="ucN" placeholder="לדוגמה: שבת, חוגים, רכב שני" maxlength="30">
+    <label class="f">סוג</label><div class="catgrid" id="ucT"><button data-t="0" class="${inc ? '' : 'on'}">הוצאה</button><button data-t="1" class="${inc ? 'on' : ''}">הכנסה</button></div>
+    </div><div class="sf"><div class="btns"><button class="btn p" id="ucOk">הוספה</button><button class="btn" data-close>ביטול</button></div></div>`, ov => {
+    let t = !!inc; const n = ov.querySelector('#ucN'); setTimeout(() => n.focus(), 50);
+    ov.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { t = b.dataset.t === '1'; ov.querySelectorAll('[data-t]').forEach(x => x.classList.toggle('on', x === b)); });
+    const go = () => { if (!n.value.trim()) return toast('כתוב שם לקטגוריה'); const id = addUcat(n.value, t); save(); toast('הקטגוריה נוספה'); if (done) done(id); else { closeModal(); renderAll(); } };
+    ov.querySelector('#ucOk').onclick = go; n.onkeydown = e => { if (e.key === 'Enter') go(); };
+  });
+}
 // מילות מפתח – מהספציפי לכללי
 const KW = [
   ['health', /סופר.?פארם|super.?pharm|ניו.?פארם|גוד.?פארם|be פארם/i],
@@ -293,11 +325,11 @@ const HINT = [[/מזון|צריכה|סופר|מרכולים/, 'super'], [/מסע
 let K;
 function defaults(){
   return {v: 1, tx: [], rules: {}, fixed: [], acct: {frame: 0, balance: null, balDate: null, mt: 0}, goal: {savePct: 10, mt: 0},
-    cfg: {cycleDay: 1, mt: 0}, loans: [], cards: [], accts: [], maaserRules: {}, prof: {done: false, adults: 2, kids: 0, cards: {}, goal: '', goalAmt: 0, maaser: false, mt: 0}, imports: [], tomb: {}, sync: null, settings: {aiKey: '', aiModel: 'gemini-3.5-flash', myName: ''}, seenVersion: '', onb: {}};
+    cfg: {cycleDay: 1, mt: 0}, loans: [], cards: [], accts: [], maaserRules: {}, ucats: {}, prof: {done: false, adults: 2, kids: 0, cards: {}, goal: '', goalAmt: 0, maaser: false, mt: 0}, imports: [], tomb: {}, sync: null, settings: {aiKey: '', aiModel: 'gemini-3.5-flash', myName: ''}, seenVersion: '', onb: {}};
 }
 function load(){
   let s = null; try { s = JSON.parse(localStorage.getItem(LS)); } catch(_) {}
-  K = Object.assign(defaults(), s || {});
+  K = Object.assign(defaults(), s || {}); applyUcats();
   for (const k of ['acct','goal','cfg','settings','onb','prof']) K[k] = Object.assign(defaults()[k], K[k] || {});
   let ch = 0; for (const t of K.tx || []) if (t.inst && t.inst[0] > 1 && !t.od && t.src !== 'bank'){ instShift(t); t.mt = Date.now(); ch++; }
   // תיקון חד־פעמי: "עירייה וממשלה" של מקס סווג בטעות כחשבונות בית (גני ילדים, מכללות, דרכונים…)
@@ -2493,7 +2525,7 @@ function editTx(id){
     ${t.nid ? `<div class="kv"><span>מי קנה</span><span style="direction:rtl;font-weight:500">${t.napp === 'Google Wallet' || t.napp === 'Samsung Pay' ? 'אתה – שילמת בטלפון שלך' : t.napp ? 'לא ידוע – חברת האשראי שולחת לך התראה על כל קנייה בכרטיס, גם של אשתך וגם בכרטיס הפיזי' : 'לא ידוע (נרשם לפני שהתחלנו לשמור את מקור ההתראה)'}</span></div>` : ''}
     ${t.nraw ? `<div style="background:#f4f7fa;border-radius:10px;padding:8px 10px;margin-top:6px;font-size:13.5px;line-height:1.5"><b>ההתראה המקורית (${esc(t.napp || '')}${t.at ? ', ' + new Date(t.at).toLocaleString('he-IL', {day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit'}) : ''}):</b><br>${esc(t.nraw)}</div>` : ''}
     <label class="f">קטגוריה</label>
-    <div class="catgrid">${CATS.map(([cid, n, col]) => `<button data-c="${cid}" class="${cid === t.cat ? 'on' : ''}"><span class="dot" style="background:${col}"></span>${n}</button>`).join('')}</div>
+    <div class="catgrid">${CATS.map(([cid, n, col]) => `<button data-c="${cid}" class="${cid === t.cat ? 'on' : ''}"><span class="dot" style="background:${col}"></span>${esc(n)}</button>`).join('')}<button id="etNewCat" style="border-style:dashed;color:#1f4f7a;font-weight:700;justify-content:center">+ קטגוריה חדשה</button></div>
     ${t.amt > 0 && K.prof.maaser ? `<label style="display:flex;gap:8px;align-items:center;margin-top:12px;font-size:15px"><input type="checkbox" id="etMi" ${isMaaserIncome(t) ? 'checked' : ''}> לחשב ממנה מעשר</label>` : ''}
     ${t.amt < 0 ? `<div class="card" style="box-shadow:none;border:1.5px solid #f0dfb5;background:#fffaf0;margin-top:12px;padding:10px">
       <label style="display:flex;gap:8px;align-items:center;font-size:15px"><input type="checkbox" id="etMs" ${isMaaser(t) ? 'checked' : ''}> להחשיב למעשרות</label>
@@ -2501,6 +2533,9 @@ function editTx(id){
     </div>` : ''}
     ${same > 1 ? `<label style="display:flex;gap:8px;align-items:center;margin-top:12px;font-size:14.5px"><input type="checkbox" id="etAll" checked> להחיל על כל ${same} התנועות של "${esc(mk)}" ולזכור לפעם הבאה</label>` : `<label style="display:flex;gap:8px;align-items:center;margin-top:12px;font-size:14.5px"><input type="checkbox" id="etAll" checked> לזכור לפעם הבאה</label>`}
     </div><div class="sf"><div class="btns"><button class="btn r" id="etDel">מחיקה</button><button class="btn" data-close>סגירה</button></div></div>`, ov => {
+    ov.querySelector('#etNewCat').onclick = () => { const all = ov.querySelector('#etAll').checked; ucatModal(t.amt > 0, id => { const now = Date.now();
+      if (all){ K.rules[mk] = {cat: id, mt: now}; K.tx.forEach(x => { if (mkey(x.desc) === mk){ x.cat = id; x.mt = now; } }); } else { t.cat = id; t.mt = now; }
+      save(); closeModal(); renderAll(); }); };
     ov.querySelectorAll('[data-c]').forEach(b => b.onclick = () => {
       const c = b.dataset.c, all = ov.querySelector('#etAll').checked, now = Date.now();
       if (all){ K.rules[mk] = {cat: c, mt: now}; K.tx.forEach(x => { if (mkey(x.desc) === mk){ x.cat = c; x.mt = now; } }); }
@@ -2625,6 +2660,10 @@ function renderSet(){
   el.innerHTML = `
     <div class="card"><div class="row"><div class="tx2"><b>שאלון היכרות</b><small>${K.prof.done ? 'מולא – אפשר לעדכן בכל זמן' : 'כמה שאלות קצרות כדי שהחישובים יהיו מדויקים'}</small></div><button class="btn p" id="sWz" style="padding:9px 14px">${K.prof.done ? 'עדכון' : 'למילוי'}</button></div></div>
     ${window.KisNative ? `<div class="card"><div class="row"><div class="tx2"><b>רישום קניות אוטומטי</b><small>${KisNative.hasAccess() ? 'פעיל – כל תשלום בארנק או הודעה מהכרטיס נרשמים לבד' : 'כבוי – צריך לאשר פעם אחת "גישה להתראות"'}</small></div>${KisNative.hasAccess() ? '<span style="color:#1e8a5a;font-weight:700">פעיל</span>' : '<button class="btn p" id="naOn">הפעלה</button>'}</div>${(() => { const nl = +localStorage.getItem('kis_nlast') || 0; return `<small style="display:block;color:#6a7a8c;margin-top:6px">${nl ? 'התראת תשלום אחרונה שנקלטה: ' + new Date(nl).toLocaleString('he-IL', {day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit'}) : 'עוד לא נקלטה התראת תשלום'}</small>`; })()}${nlogGet().length ? `<button class="btn" id="nlShow" style="width:100%;margin-top:8px">${nlogGet().length} התראות שלא זוהו – לבדיקה</button>` : ''}</div>` : ''}
+    <div class="card"><h3>הקטגוריות שלי</h3>
+      ${Object.entries(K.ucats || {}).filter(([, u]) => !u.del).map(([id, u]) => `<div class="row" style="padding:6px 0"><span class="dot" style="background:${u.color}"></span><div class="tx2" style="flex:1"><b>${esc(u.name)}</b><small>${u.inc ? 'הכנסה' : 'הוצאה'} · ${K.tx.filter(t => t.cat === id).length} תנועות</small></div><button class="btn" data-ucren="${id}" style="padding:6px 10px">שינוי שם</button><button class="btn r" data-ucdel="${id}" style="padding:6px 10px">מחיקה</button></div>`).join('') || '<p style="margin:0 0 8px;color:#6a7a8c;font-size:14px">אפשר להוסיף קטגוריות משלכם (למשל "שבת" או "חוגים"). הן יופיעו בבחירת הקטגוריה של כל תנועה.</p>'}
+      <button class="btn" id="ucAdd" style="width:100%;margin-top:6px">+ קטגוריה חדשה</button>
+    </div>
     <div class="card" id="fxBox"><h3>הכנסות והוצאות קבועות <span class="r">נטו ${money(fx.inc - fx.out, true)}</span></h3>
       ${(() => { const lm = (K.loans || []).reduce((x, l) => x + myMonthly(l), 0), other = fx.out - lm; return `<small style="display:block;color:#6a7a8c;line-height:1.6;margin:-4px 0 8px">הנטו = הכנסות ${money(fx.inc)} פחות הוצאות קבועות ${money(other)}${lm ? ` ופחות הלוואות ומשכנתא ${money(lm)}` : ''}${fx.cashInc && fx.cashInc > fx.cashOut ? ` · כולל ${money(fx.cashInc)} הכנסה במזומן – ${fx.cashOut ? `מתוכה מוגדרות ${money(fx.cashOut)} הוצאות במזומן` : 'בלי הוצאות מזומן מוגדרות'}` : ''}</small>`; })()}
       ${K.fixed.length ? ['in', 'out'].map(tp => { const L = K.fixed.filter(f => f.type === tp); if (!L.length) return ''; const tot = L.reduce((a, f) => a + (+f.amount || 0), 0); return `<details class="fxd"${openFx[tp] ? ' open' : ''} data-fxd="${tp}"><summary><span>${tp === 'in' ? 'הכנסות קבועות' : 'הוצאות קבועות'} <small>(${L.length})</small></span><b class="${tp === 'in' ? 'pos' : 'neg'}">${money(tp === 'in' ? tot : -tot)}</b></summary>${L.map(f => `<div class="row" data-fx="${f.id}"><div class="tx2">${esc(f.name)}<small>${tp === 'in' ? 'הכנסה' : CATMAP[f.cat || 'other'].name}${f.cash ? ' · במזומן' : ''}${f.var ? ' · משתנה (ממוצע חודשי)' : ''}${f.day ? ` · בערך ב־${f.day} לחודש` : ''}${f.match ? ` · מזוהה לפי "${esc(f.match)}"` : ''}</small></div><b class="${tp === 'in' ? 'pos' : 'neg'}" style="direction:ltr">${money(tp === 'in' ? +f.amount : -f.amount)}</b></div>`).join('')}</details>`; }).join('') : '<div class="empty" style="padding:10px">עוד לא הוגדרו. מוסיפים כאן את מה שנכנס ויוצא כל חודש בערך באותו סכום.</div>'}
@@ -2700,6 +2739,13 @@ function renderSet(){
   el.querySelector('#sWz').onclick = openWizard;
   bindMaaserSettings(el);
   el.querySelector('#sgFind').onclick = () => suggestFixedModal();
+  el.querySelector('#ucAdd').onclick = () => ucatModal(false);
+  el.querySelectorAll('[data-ucren]').forEach(b => b.onclick = () => { const u = K.ucats[b.dataset.ucren], n = prompt('שם חדש לקטגוריה', u.name); if (n && n.trim()){ u.name = n.trim(); u.mt = Date.now(); applyUcats(); save(); renderAll(); } });
+  el.querySelectorAll('[data-ucdel]').forEach(b => b.onclick = () => { const id = b.dataset.ucdel, u = K.ucats[id], cnt = K.tx.filter(t => t.cat === id).length;
+    if (!confirm(`למחוק את "${u.name}"?` + (cnt ? `\n${cnt} התנועות שבה יעברו ל"שונות".` : ''))) return;
+    const now = Date.now(); K.tx.forEach(t => { if (t.cat === id){ t.cat = 'other'; t.mt = now; } }); for (const k in K.rules) if (K.rules[k].cat === id) K.rules[k] = {cat: 'other', mt: now};
+    K.fixed.forEach(f => { if (f.cat === id){ f.cat = 'other'; f.mt = now; } });
+    u.del = true; u.mt = now; applyUcats(); save(); renderAll(); toast('נמחקה'); });
   el.querySelector('#ccAdd').onclick = () => editCard(null);
   el.querySelectorAll('[data-cc]').forEach(r => r.onclick = () => editCard(r.dataset.cc));
   el.querySelector('#lnDoc').onclick = () => { if (!aiKey()) toast('לקבצי PDF וצילומים צריך מפתח Gemini (למטה) – לוח סילוקין באקסל עובד גם בלי'); $('#fileIn').click(); };
@@ -2817,7 +2863,7 @@ async function syncApi(q){
   const ac = new AbortController(), t = setTimeout(() => ac.abort(), 25000);
   try { const r = await fetch(SYNC_URL, {method: 'POST', body: JSON.stringify(q), signal: ac.signal}); return await r.json(); } finally { clearTimeout(t); }
 }
-function payload(){ return JSON.stringify({v: 1, app: 'kis', tx: K.tx, rules: K.rules, fixed: K.fixed, loans: K.loans, cards: K.cards, accts: K.accts, maaserRules: K.maaserRules, acct: K.acct, goal: K.goal, cfg: K.cfg, prof: K.prof, imports: K.imports, tomb: K.tomb}); }
+function payload(){ return JSON.stringify({v: 1, app: 'kis', tx: K.tx, rules: K.rules, fixed: K.fixed, loans: K.loans, cards: K.cards, accts: K.accts, maaserRules: K.maaserRules, ucats: K.ucats, acct: K.acct, goal: K.goal, cfg: K.cfg, prof: K.prof, imports: K.imports, tomb: K.tomb}); }
 function mergeIn(R){
   if (!R || R.app !== 'kis') return;
   const tomb = Object.assign({}, R.tomb || {}); for (const k in K.tomb) tomb[k] = Math.max(tomb[k] || 0, K.tomb[k]);
@@ -2837,6 +2883,8 @@ function mergeIn(R){
   for (const l of R.loans || []){ const o = lm.get(l.id); if (!o || (l.mt || 0) > (o.mt || 0)) lm.set(l.id, l); }
   K.loans = [...lm.values()].filter(l => !(tomb['l:' + l.id] && tomb['l:' + l.id] >= (l.mt || 0)));
   for (const k in R.maaserRules || {}){ const a = R.maaserRules[k], b = (K.maaserRules || {})[k]; if (!b || (a.mt || 0) > (b.mt || 0)){ K.maaserRules = K.maaserRules || {}; K.maaserRules[k] = a; } }
+  for (const k in R.ucats || {}){ const a = R.ucats[k], b = (K.ucats || {})[k]; if (!b || (a.mt || 0) > (b.mt || 0)){ K.ucats = K.ucats || {}; K.ucats[k] = a; } }
+  applyUcats();
   for (const k in R.rules || {}){ if (!K.rules[k] || (R.rules[k].mt || 0) > (K.rules[k].mt || 0)) K.rules[k] = R.rules[k]; }
   for (const k of ['acct', 'goal', 'cfg', 'prof']) if (R[k] && (R[k].mt || 0) > (K[k].mt || 0)) K[k] = R[k];
   const im = new Map(K.imports.map(i => [i.id, i])); for (const i of R.imports || []) if (!im.has(i.id)) im.set(i.id, i);
