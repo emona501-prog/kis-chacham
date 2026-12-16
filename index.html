@@ -164,8 +164,9 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '8.0';
+const VERSION = '8.1';
 const WHATSNEW = [
+  'שיפורים ותיקוני באגים',
   'שיפורים ותיקוני באגים',
   'אפשר להוסיף קטגוריות משלכם – בעריכת תנועה לוחצים "+ קטגוריה חדשה"',
   'שיפורים ותיקוני באגים',
@@ -1753,13 +1754,17 @@ function cashOutlook(key){
   const gotIt = f => txs.some(t => fmatch(t.desc, f.match || mkey(f.name).split(' ')[0]));
   const incList = K.fixed.filter(f => f.type === 'in' && !f.cash && !gotIt(f));
   // רק הכנסות שעוברות בבנק (מזומן נספר בנפרד ב־cashFlow)
-  const bf = budgetFor(key), stInc = bf.st.inc - cashFlow(key).cashIn + bf.fx.cashInc;
+  // הכנסה חד־פעמית (מענק, החזר מס, העברה בסכום שלא דומה לאף הכנסה קבועה) היא תוספת – לא "ההכנסה הצפויה בשם אחר"
+  const fixedMatch = t => K.fixed.some(f => f.type === 'in' && !f.cash && fmatch(t.desc, f.match || mkey(f.name).split(' ')[0]));
+  const looksLike = t => !/מענק|החזר מס|החזר ביטוח|פיצוי|זכייה|מתנה/.test(t.desc) && incList.some(f => Math.abs(t.amt - (+f.amount || 0)) <= 0.15 * (+f.amount || 0));
+  const extraInc = txs.filter(t => t.cat !== 'internal' && !(t.manual && !t.inCard) && !fixedMatch(t) && !looksLike(t)).reduce((s, t) => s + t.amt, 0);
+  const bf = budgetFor(key), stInc = bf.st.inc - cashFlow(key).cashIn + bf.fx.cashInc - extraInc;
   // לא יותר ממה שחסר עד ההכנסה הצפויה של החודש (כדי לא לספור פעמיים הכנסה שכבר נכנסה בשם אחר)
   const incToCome = Math.max(0, Math.min(incList.reduce((s, f) => s + (+f.amount || 0), 0), bf.expInc - stInc));
   const lp = leftPicture(key), nonLoan = lp.nonLoanBank, loanLeft = lp.loanLeft;
   const fixLeft = nonLoan + loanLeft;
   const end = bal + frame + manualBank + cards + incToCome - fixLeft;
-  return {bal, frame, balDate, cards, cardsBill, cardsNext, manualBank, incToCome, incList, fixLeft, nonLoan, loanLeft, now: bal + frame + manualBank + cards, end};
+  return {bal, frame, balDate, cards, cardsBill, cardsNext, manualBank, incToCome, incList, extraInc, fixLeft, nonLoan, loanLeft, now: bal + frame + manualBank + cards, end};
 }
 // ממוצע ההכנסות שנכנסו בפועל ב־3 החודשים המלאים האחרונים (בלי העברות/ביט חד־פעמיים)
 function incHistory(key){
