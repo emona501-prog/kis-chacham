@@ -164,8 +164,9 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '8.2';
+const VERSION = '8.3';
 const WHATSNEW = [
+  'תזכורת למנויים: בוחרים כמה ימים לפני החיוב הבא תקפוץ הודעה, כדי להחליט אם להמשיך או לבטל (בתוך התנועה או בתובנות)',
   'עסקה בתשלומים: בתוך התנועה בוחרים מספר תשלומים, ובחודש נספר רק התשלום הראשון (עסקה שזוהתה מהתראה כ"תשלומים" מתחלקת לבד)',
   'שיפורים ותיקוני באגים',
   'שיפורים ותיקוני באגים',
@@ -328,7 +329,7 @@ const HINT = [[/מזון|צריכה|סופר|מרכולים/, 'super'], [/מסע
 let K;
 function defaults(){
   return {v: 1, tx: [], rules: {}, fixed: [], acct: {frame: 0, balance: null, balDate: null, mt: 0}, goal: {savePct: 10, mt: 0},
-    cfg: {cycleDay: 1, mt: 0}, loans: [], cards: [], accts: [], maaserRules: {}, ucats: {}, prof: {done: false, adults: 2, kids: 0, cards: {}, goal: '', goalAmt: 0, maaser: false, mt: 0}, imports: [], tomb: {}, sync: null, settings: {aiKey: '', aiModel: 'gemini-3.5-flash', myName: ''}, seenVersion: '', onb: {}};
+    cfg: {cycleDay: 1, mt: 0}, loans: [], cards: [], accts: [], maaserRules: {}, ucats: {}, subRem: {}, prof: {done: false, adults: 2, kids: 0, cards: {}, goal: '', goalAmt: 0, maaser: false, mt: 0}, imports: [], tomb: {}, sync: null, settings: {aiKey: '', aiModel: 'gemini-3.5-flash', myName: ''}, seenVersion: '', onb: {}};
 }
 function load(){
   let s = null; try { s = JSON.parse(localStorage.getItem(LS)); } catch(_) {}
@@ -1552,6 +1553,50 @@ function installments(){
     return {t, left, per: -t.amt, total: left * -t.amt, end: lastYm};
   }).filter(x => x.left > 0 && x.end >= now).sort((a, b) => b.total - a.total);
 }
+// ===== מנויים: תזכורת כמה ימים לפני החיוב הבא, כדי להחליט אם להמשיך או לבטל =====
+const SUBCATS = ['subs', 'comm'];
+function subKey(t){ return mkey(t.desc); }
+function subList(){
+  const out = {}, rec = recurring(), today = ymd(new Date());
+  const add = (k, name, amt, last, cat) => { if (!k || isGenericDesc(name)) return; const o = out[k]; if (!o || o.last < last) out[k] = {k, name, amt, last, cat}; };
+  rec.forEach(r => add(r.k, r.name, r.avg, r.last, r.cat));
+  // מנוי חדש (חיוב אחד בקטגוריית מנויים ב־40 הימים האחרונים) או מנוי שהמשתמש ביקש תזכורת עליו
+  const lim = ymd(new Date(Date.now() - 40 * 864e5));
+  for (const t of K.tx) if (t.amt < 0 && !t.inst && (t.cat === 'subs' || (K.subRem || {})[subKey(t)]) && t.d >= lim) add(subKey(t), t.desc, -t.amt, t.d, t.cat);
+  return Object.values(out).map(o => { const [y, m, d] = o.last.split('-').map(Number); let nx = new Date(y, m, Math.min(d, new Date(y, m + 1, 0).getDate()));
+    while (ymd(nx) < today) nx = new Date(nx.getFullYear(), nx.getMonth() + 1, Math.min(d, new Date(nx.getFullYear(), nx.getMonth() + 2, 0).getDate()));
+    const r = (K.subRem || {})[o.k]; return Object.assign(o, {next: ymd(nx), days: Math.round((nx - new Date(today)) / 864e5), rem: r && r.on ? r.days : 0}); })
+    .sort((a, b) => (b.cat === 'subs') - (a.cat === 'subs') || a.days - b.days);
+}
+function subSeen(){ try { return JSON.parse(localStorage.getItem('kis_subseen') || '{}'); } catch(_) { return {}; } }
+function subDue(){ const seen = subSeen(); return subList().filter(x => x.rem && x.days <= x.rem && seen[x.k] !== x.next); }
+function subSetRem(k, days){ K.subRem = K.subRem || {}; K.subRem[k] = {on: days > 0, days: +days || 0, mt: Date.now()}; save(); }
+function subMarkSeen(x){ const s = subSeen(); s[x.k] = x.next; try { localStorage.setItem('kis_subseen', JSON.stringify(s)); } catch(_) {} }
+function subWhen(x){ return x.days <= 0 ? 'היום' : x.days === 1 ? 'מחר' : `בעוד ${x.days} ימים (${fmtD(x.next)})`; }
+function subCancelHelp(x){
+  const n = x.name.toLowerCase(), gp = /google|play|גוגל|youtube|יוטיוב/.test(n), ap = /apple|itunes|אפל|icloud/.test(n);
+  return gp ? `<a href="https://play.google.com/store/account/subscriptions" target="_blank" style="color:#1f4f7a;font-weight:700">לניהול מנויים ב־Google Play ›</a>`
+    : ap ? 'באייפון: הגדרות ← השם שלך למעלה ← מינויים.' : 'הביטול נעשה באפליקציה או באתר של השירות עצמו (בדרך כלל בהגדרות ← מנוי / חשבון).';
+}
+function subDueModal(list){
+  const x = list[0]; if (!x) return false;
+  modal(`<div class="sb"><h3>תזכורת: מנוי מתחדש ${x.days <= 0 ? 'היום' : x.days === 1 ? 'מחר' : 'בקרוב'}</h3>
+    <div class="tip" style="font-size:16.5px;line-height:1.6"><b>${esc(x.name)}</b> – ${money(x.amt)}<br>החיוב הבא ${subWhen(x)}.</div>
+    <p style="margin:10px 0 4px;font-size:15px">רוצים להמשיך את המנוי או לבטל אותו?</p>
+    <div style="font-size:14px;line-height:1.6;color:#4a5a6c">${subCancelHelp(x)}</div>
+    </div><div class="sf"><div class="btns"><button class="btn p" id="sbKeep">ממשיכים</button><button class="btn" id="sbStop">אבטל – הפסק להזכיר</button></div></div>`, ov => {
+    ov.querySelector('#sbKeep').onclick = () => { subMarkSeen(x); closeModal(); renderAll(); toast('נזכיר שוב לפני החיוב הבא'); setTimeout(() => subDueModal(list.slice(1)), 300); };
+    ov.querySelector('#sbStop').onclick = () => { subMarkSeen(x); subSetRem(x.k, 0); closeModal(); renderAll(); toast('התזכורת בוטלה – אל תשכח לבטל את המנוי עצמו'); setTimeout(() => subDueModal(list.slice(1)), 300); };
+  });
+  return true;
+}
+function subRemSelect(k, cur, id){ return `<select ${id ? `id="${id}"` : `data-subrem="${esc(k)}"`} class="in" style="width:auto;padding:4px 8px;min-height:0;font-size:14px">${[0, 1, 2, 3, 5, 7].map(d => `<option value="${d}" ${cur === d ? 'selected' : ''}>${d ? `תזכורת ${d === 1 ? 'יום' : d + ' ימים'} לפני` : 'בלי תזכורת'}</option>`).join('')}</select>`; }
+document.addEventListener('change', e => { const sel = e.target.closest && e.target.closest('[data-subrem]'); if (!sel) return; subSetRem(sel.dataset.subrem, +sel.value); toast(+sel.value ? `נזכיר ${+sel.value === 1 ? 'יום' : sel.value + ' ימים'} לפני החיוב הבא` : 'בלי תזכורת'); });
+function subsCard(){
+  const L = subList().filter(x => x.cat === 'subs' || x.rem || SUBCATS.includes(x.cat)); if (!L.length) return '';
+  return `<div class="card" id="subsCard"><h3>מנויים וחיובים חוזרים</h3><small style="display:block;color:#6a7a8c;margin:-4px 0 6px;line-height:1.5">בוחרים תזכורת – וכמה ימים לפני החיוב הבא תקפוץ הודעה, כדי להחליט אם להמשיך או לבטל.</small>
+    ${L.map(x => `<div class="row" style="flex-wrap:wrap;gap:6px"><div class="tx2" style="flex:1 1 150px">${esc(x.name)}<small>${money(x.amt)} · חיוב הבא ${fmtD(x.next)}</small></div>${subRemSelect(x.k, x.rem)}</div>`).join('')}</div>`;
+}
 function recurring(){
   // מנויים / חיובים חוזרים: אותו בית עסק ב-2+ חודשים שונים, סכום דומה
   const by = {};
@@ -1979,6 +2024,7 @@ function renderHome(){
     ${acctsHomeHtml()}
     ${unknownCardsHtml()}
     ${(() => { const n = fixedSuggestions().length; return n ? `<div class="card" id="sgCard" style="cursor:pointer;border:1.5px solid #cfe3f6"><h3>זיהינו ${n} חיובים/הכנסות שחוזרים כל חודש <span class="r" style="color:#2f6fa3;font-weight:700">לבדיקה</span></h3><small style="color:#6a7a8c">סלולר, אינטרנט, ביטוחים, משכורות… – להוסיף אותם כקבועים בלחיצה</small></div>` : ''; })()}
+    ${(() => { const d = subDue(); return d.length ? `<div class="card" id="subDueCard" style="cursor:pointer;border:1.5px solid #f0c27a;background:#fffaf0"><h3>מנוי מתחדש בקרוב</h3>${d.map(x => `<div style="font-size:15px;margin:4px 0"><b>${esc(x.name)}</b> – ${money(x.amt)}, ${subWhen(x)}</div>`).join('')}<small style="color:#8a6d2b">לחצו כדי להחליט: להמשיך או לבטל</small></div>` : ''; })()}
     ${maaserHomeHtml()}
     ${tzedakaHomeHtml()}
     ${cardsHomeHtml()}
@@ -2038,6 +2084,7 @@ function bindHome(el){
   el.querySelectorAll('[data-acct]').forEach(r => r.onclick = () => editAcct(r.dataset.acct));
   el.querySelectorAll('[data-cat]').forEach(r => r.onclick = () => { txFilter = {cat: r.dataset.cat, key: curKey, q: ''}; show('tx'); });
   el.querySelectorAll('[data-stat]').forEach(d => d.onclick = () => statDetail(d.dataset.stat, curKey));
+  const sdc = el.querySelector('#subDueCard'); if (sdc) sdc.onclick = () => subDueModal(subDue());
   el.querySelectorAll('[data-al]').forEach(d => d.onclick = () => { const a = d.dataset.al;
     if (a === 'bank'){ const h = el.querySelector('#heroCalc'); if (h) h.click(); }
     else if (a === 'inst') instDetail();
@@ -2390,6 +2437,7 @@ function qDupOf(x){
   return K.tx.find(t => near(t) && (Math.abs(Math.abs(t.amt) - a) < 0.01 || (t.instOrig != null && Math.abs(Math.abs(t.instOrig) - a) < 0.01))) || K.tx.find(t => near(t) && t.manual && Math.abs(Math.abs(t.amt) - a) < 1);
 }
 function qReview(items, partial){
+  items.forEach(x => { if (x.amt > 0 && /קבלה|הזמנה|receipt|order|google play|app store|apple|מנוי|subscription/i.test((x.desc || '') + ' ' + (x.note || ''))) x.amt = -x.amt; if (/^(19|20)\d\d$/.test(x.card4 || '')) x.card4 = ''; });
   items.forEach(x => { x._dup = qDupOf(x); });
   const nd = items.filter(x => x._dup).length;
   modal(`<div class="sb"><h3>${items.length === 1 ? 'להוסיף את התנועה?' : `להוסיף ${items.length} תנועות?`}</h3>
@@ -2541,6 +2589,7 @@ function editTx(id){
   modal(`<div class="sb"><h3>${esc(t.desc)}</h3>
     <div class="kv"><span>תאריך</span><span>${fmtD(t.d)}${t.chg && t.chg !== t.d ? ` (חיוב ${fmtD(t.chg)})` : ''}</span></div>
     <div class="kv"><span>סכום</span><span class="${t.amt > 0 ? 'pos' : 'neg'}">${money(t.amt, true)}${t.inst ? `<small style="display:block;font-weight:500;color:#6a7a8c">תשלום ${t.inst[0]} מתוך ${t.inst[1]}${t.instOrig != null ? ` · עסקה של ${money(-t.instOrig)}` : ''}</small>` : ''}</span></div>
+    ${t.amt < 0 && !t.inst && !gen && (t.cat === 'subs' || (K.subRem || {})[mk]) ? `<div class="kv"><span>מנוי</span><span>${subRemSelect(mk, ((K.subRem || {})[mk] || {}).on ? K.subRem[mk].days : 0, 'etSub')}</span></div>` : ''}
     ${t.amt < 0 && t.src !== 'bank' && (!t.inst || t.instOrig != null) ? `<div class="kv"><span>תשלומים</span><span><select id="etInst" class="in" style="width:auto;padding:4px 10px;min-height:0">${Array.from({length: 36}, (_, i) => i + 1).map(n => `<option value="${n}" ${(t.inst ? t.inst[1] : 1) === n ? 'selected' : ''}>${n === 1 ? 'תשלום אחד' : n + ' תשלומים'}</option>`).join('')}</select></span></div>` : ''}
     <div class="kv"><span>מקור</span><span style="direction:rtl">${SRC_NAME[t.src]}${t.card4 ? ' · כרטיס ' + t.card4 : ''}</span></div>${t.od ? `<div class="kv"><span>תאריך הקנייה המקורי</span><span>${fmtD(t.od)}</span></div>` : ''}${t.chg ? `<div class="kv"><span>תאריך חיוב</span><span>${fmtD(t.chg)}</span></div>` : ''}${t.pend ? `<div class="kv"><span>מצב</span><span>אושרה, עוד לא נקלטה בחיוב</span></div>` : ''}
     ${t.note ? `<div class="kv"><span>הערה</span><span style="direction:rtl;font-weight:500">${esc(t.note)}</span></div>` : ''}
@@ -2555,6 +2604,7 @@ function editTx(id){
     </div>` : ''}
     ${same > 1 ? `<label style="display:flex;gap:8px;align-items:center;margin-top:12px;font-size:14.5px"><input type="checkbox" id="etAll" checked> להחיל על כל ${same} התנועות של "${esc(mk)}" ולזכור לפעם הבאה</label>` : (gen ? `<input type="checkbox" id="etAll" hidden><p style="margin:12px 0 0;font-size:13.5px;color:#6a7a8c">אין כאן שם של בית עסק, לכן השינוי חל רק על התנועה הזו.</p>` : `<label style="display:flex;gap:8px;align-items:center;margin-top:12px;font-size:14.5px"><input type="checkbox" id="etAll" checked> לזכור לפעם הבאה</label>`)}
     </div><div class="sf"><div class="btns"><button class="btn r" id="etDel">מחיקה</button><button class="btn" data-close>סגירה</button></div></div>`, ov => {
+    const es = ov.querySelector('#etSub'); if (es) es.onchange = () => { subSetRem(mk, +es.value); toast(+es.value ? `נזכיר ${+es.value === 1 ? 'יום' : es.value + ' ימים'} לפני החיוב הבא` : 'בלי תזכורת'); };
     const ei = ov.querySelector('#etInst'); if (ei) ei.onchange = () => { setInst(t, ei.value); save(); closeModal(); renderAll(); editTx(t.id);
       toast(t.inst ? `נרשם: ${money(-t.amt)} החודש · עוד ${t.inst[1] - 1} תשלומים עד ${HEB_M[+shiftKey(ymOf(t.d), t.inst[1] - 1).slice(5) - 1]}` : 'נרשם כתשלום אחד'); };
     ov.querySelector('#etNewCat').onclick = () => { const all = ov.querySelector('#etAll').checked; ucatModal(t.amt > 0, id => { const now = Date.now();
@@ -2658,6 +2708,7 @@ function renderIns(){
     <div class="card"><h3>לפי אמצעי תשלום</h3>
       ${srcList.map(([k, v]) => `<div class="row"><div class="tx2">${esc(k)}</div><b style="direction:ltr">${money(v)}</b></div>`).join('') || '<div class="empty">אין נתונים</div>'}
     </div>
+    ${subsCard()}
     <div class="card"><h3>חיובים חוזרים ומנויים <span class="r">${money(recSum)} בחודש</span></h3>
       ${rec.length ? rec.map(r => `<div class="row"><div class="tx2">${esc(r.name)}<small>${CATMAP[r.cat].name} · ${r.months} חודשים · אחרון ${fmtD(r.last)}</small></div><b style="direction:ltr">${money(r.avg)}</b></div>`).join('') : '<div class="empty">לא נמצאו חיובים חוזרים (צריך לפחות חודשיים של נתונים)</div>'}
     </div>
@@ -2887,7 +2938,7 @@ async function syncApi(q){
   const ac = new AbortController(), t = setTimeout(() => ac.abort(), 25000);
   try { const r = await fetch(SYNC_URL, {method: 'POST', body: JSON.stringify(q), signal: ac.signal}); return await r.json(); } finally { clearTimeout(t); }
 }
-function payload(){ return JSON.stringify({v: 1, app: 'kis', tx: K.tx, rules: K.rules, fixed: K.fixed, loans: K.loans, cards: K.cards, accts: K.accts, maaserRules: K.maaserRules, ucats: K.ucats, acct: K.acct, goal: K.goal, cfg: K.cfg, prof: K.prof, imports: K.imports, tomb: K.tomb}); }
+function payload(){ return JSON.stringify({v: 1, app: 'kis', tx: K.tx, rules: K.rules, fixed: K.fixed, loans: K.loans, cards: K.cards, accts: K.accts, maaserRules: K.maaserRules, ucats: K.ucats, subRem: K.subRem, acct: K.acct, goal: K.goal, cfg: K.cfg, prof: K.prof, imports: K.imports, tomb: K.tomb}); }
 function mergeIn(R){
   if (!R || R.app !== 'kis') return;
   const tomb = Object.assign({}, R.tomb || {}); for (const k in K.tomb) tomb[k] = Math.max(tomb[k] || 0, K.tomb[k]);
@@ -2907,6 +2958,7 @@ function mergeIn(R){
   for (const l of R.loans || []){ const o = lm.get(l.id); if (!o || (l.mt || 0) > (o.mt || 0)) lm.set(l.id, l); }
   K.loans = [...lm.values()].filter(l => !(tomb['l:' + l.id] && tomb['l:' + l.id] >= (l.mt || 0)));
   for (const k in R.maaserRules || {}){ const a = R.maaserRules[k], b = (K.maaserRules || {})[k]; if (!b || (a.mt || 0) > (b.mt || 0)){ K.maaserRules = K.maaserRules || {}; K.maaserRules[k] = a; } }
+  for (const k in R.subRem || {}){ const a = R.subRem[k], b = (K.subRem || {})[k]; if (!b || (a.mt || 0) > (b.mt || 0)){ K.subRem = K.subRem || {}; K.subRem[k] = a; } }
   for (const k in R.ucats || {}){ const a = R.ucats[k], b = (K.ucats || {})[k]; if (!b || (a.mt || 0) > (b.mt || 0)){ K.ucats = K.ucats || {}; K.ucats[k] = a; } }
   applyUcats();
   for (const k in R.rules || {}){ if (!K.rules[k] || (R.rules[k].mt || 0) > (K.rules[k].mt || 0)) K.rules[k] = R.rules[k]; }
@@ -2969,7 +3021,8 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && Da
 setInterval(() => { if (pendingUpd && !$('#ov') && !document.hidden) applyUpdate(); }, 15000);
 
 /* ---------- התחלה ---------- */
-let capT; function renderAll(){ if (curView === 'home') renderHome(); else if (curView === 'tx') renderTx(); else if (curView === 'ins') renderIns(); else if (curView === 'set') renderSet(); clearTimeout(capT); capT = setTimeout(capCheck, 700); }
+let capT; function renderAll(){ if (curView === 'home') renderHome(); else if (curView === 'tx') renderTx(); else if (curView === 'ins') renderIns(); else if (curView === 'set') renderSet();
+ clearTimeout(capT); capT = setTimeout(capCheck, 700); }
 function whatsNew(){
   if (K.seenVersion === VERSION) return;
   const first = !K.seenVersion; K.seenVersion = VERSION; save(true);
@@ -2997,7 +3050,7 @@ checkLoanLink();
 setSyncDot(K.sync && K.sync.code ? 'ok' : '');
 whatsNew();
 setTimeout(() => { try { fixCardAsAmount(); } catch(_) {} }, 1200);
-setTimeout(() => { if (!document.getElementById('ov')) { if (!capCheck()) weeklyReport(); } }, 3500);
+setTimeout(() => { if (!document.getElementById('ov')) { if (!subDueModal(subDue()) && !capCheck()) weeklyReport(); } }, 3500);
 if (K.sync && K.sync.code) setTimeout(syncNow, 1200);
 setTimeout(checkUpdate, 2500);
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'}).catch(() => {});
