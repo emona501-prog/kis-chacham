@@ -164,8 +164,9 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '8.3';
+const VERSION = '8.4';
 const WHATSNEW = [
+  'הודעת "יתרה מעודכנת" מהבנק מעדכנת לבד את היתרה (באפליקציית האנדרואיד, או בהדבקה בכתיבה מהירה)',
   'תזכורת למנויים: בוחרים כמה ימים לפני החיוב הבא תקפוץ הודעה, כדי להחליט אם להמשיך או לבטל (בתוך התנועה או בתובנות)',
   'עסקה בתשלומים: בתוך התנועה בוחרים מספר תשלומים, ובחודש נספר רק התשלום הראשון (עסקה שזוהתה מהתראה כ"תשלומים" מתחלקת לבד)',
   'שיפורים ותיקוני באגים',
@@ -2369,6 +2370,20 @@ function fixCardAsAmount(){
   for (const t of K.tx) if (t.nid && t.desc === 'רכישה בכרטיס' && t.nraw){ const r = smsParse(t.nraw.replace(/^[^·]*·\s*/, '')); if (r && r.desc !== 'רכישה בכרטיס' && Math.abs(Math.abs(r.amt) - Math.abs(t.amt)) < 0.01){ t.desc = r.desc; t.cat = r.cat; t.mt = Date.now(); ch++; } }
   if (ch){ save(); renderAll(); }
 }
+// הודעת "בזמן אמת" של הבנק: "יתרה מעודכנת: -17,740.02 ובספרים ל 16/12/26" → עדכון יתרת העו"ש לבד
+function bankBalParse(text){
+  const t = unBidi(String(text || '')).replace(/\s+/g, ' ');
+  const m = t.match(/יתרה\s*(?:מעודכנת|נוכחית|בחשבון)?\s*:?\s*(-?\s*[\d,]+(?:\.\d+)?)\s*(-)?/); if (!m) return null;
+  let v = parseNum(m[1].replace(/\s/g, '')); if (v == null) return null; if (m[2] && v > 0) v = -v;
+  const dm = t.match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/); let d = ymd(new Date());
+  if (dm){ const y = +dm[3] < 100 ? 2000 + +dm[3] : +dm[3]; d = y + '-' + pad(+dm[2]) + '-' + pad(+dm[1]); }
+  return {bal: v, d, acct: (t.match(/(\d{3})#+(\d{2,4})/) || [])[0] || ''};
+}
+function applyBankBal(b){
+  if (!b || !K.acct) return false;
+  if (K.acct.balDate && K.acct.balDate > b.d) return false; // יש כבר יתרה חדשה יותר
+  K.acct.balance = b.bal; K.acct.balDate = b.d; K.acct.mt = Date.now(); return true;
+}
 window.kisNativeTick = function(){
   try { localStorage.setItem('kis_ntick', Date.now()); } catch(_) {}
   try { fixCardAsAmount(); } catch(_) {}
@@ -2378,8 +2393,12 @@ window.kisNativeTick = function(){
   const old = nlogGet(); if (old.length){ localStorage.removeItem('kis_nlog'); list = old.concat(list); }
   if (!list.length) return;
   const seen = new Set(K.tx.map(t => t.nid).filter(Boolean)), done = [], added = [], now = Date.now();
+  let balUp = null;
   for (const n of list){
     done.push(n.id); if (seen.has(n.id)) continue;
+    const all0 = (n.title || '') + ' ' + (n.text || '');
+    if (/יתרה\s*(מעודכנת|נוכחית)/.test(unBidi(all0))){ const b = bankBalParse(all0); if (b && applyBankBal(b)) balUp = b; continue; }
+    if (/תנועות\s*אחרונות/.test(unBidi(all0))) continue; // סכומים בלי סימן ובלי תיאור – לא רושמים, היתרה מעדכנת הכול
     const x = notifParse(n); if (!x){ nlogAdd(n); continue; }
     const src = x.card4 && c4map()[x.card4] || (/מקס|max/i.test(n.title + n.text) ? 'max' : /כאל|cal/i.test(n.title + n.text) ? 'cal' : 'card');
     // אותה קנייה שכבר נרשמה (למשל גם מהארנק וגם ב־SMS) – לא פעמיים
@@ -2388,6 +2407,7 @@ window.kisNativeTick = function(){
     const ni = instFromText(n.title + ' ' + n.text); if (ni && t.amt < 0) setInst(t, ni);
     K.tx.push(t); added.push(t);
   }
+  if (balUp){ save(); renderAll(); toast(`היתרה עודכנה מהבנק: ${money(balUp.bal, true)} (${fmtD(balUp.d)})`); }
   KisNative.done(JSON.stringify(done));
   try { const lt = Math.max(...list.map(n => +n.time || 0)); if (lt) localStorage.setItem('kis_nlast', lt); } catch(_) {}
   if (added.length){ save(); renderAll(); toast(added.length === 1 ? `נרשמה קנייה: ${added[0].desc} ${money(-added[0].amt)}` : `נרשמו אוטומטית ${added.length} קניות`); }
@@ -2411,6 +2431,7 @@ function smsParse(text){
 }
 async function quickText(text){
   text = String(text || '').trim(); if (!text) return;
+  if (/יתרה\s*(מעודכנת|נוכחית)/.test(unBidi(text))){ const b = bankBalParse(text); if (b){ if (applyBankBal(b)){ save(); renderAll(); toast(`היתרה עודכנה: ${money(b.bal, true)} (${fmtD(b.d)})`); } else toast('כבר יש יתרה מעודכנת יותר'); return; } }
   const sm = smsParse(text); if (sm && !/\n.*\n/.test(text)) return qReview([sm]);
   const parts = qSplit(text);
   let items = parts.map(qParseOne);

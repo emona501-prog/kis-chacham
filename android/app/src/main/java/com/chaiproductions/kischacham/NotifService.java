@@ -15,7 +15,7 @@ public class NotifService extends NotificationListenerService {
   static final String PREFS = "kis";
   static final String KEY = "pending";
   static final Pattern AMOUNT = Pattern.compile("(₪|ש\"ח|ש״ח|שח|ILS|NIS)");
-  static final Pattern CARDWORDS = Pattern.compile("(עסק|חיוב|רכיש|אושר|כרטיס|שולם|תשלום|זיכוי|Max|MAX|מקס|כאל|Cal|CAL|ויזה|Visa|Mastercard|מאסטרקארד|••|\\*\\*)");
+  static final Pattern CARDWORDS = Pattern.compile("(יתרה|תנועות|עו\"ש|עו״ש|חריגה|מסגרת|עסק|חיוב|רכיש|אושר|כרטיס|שולם|תשלום|זיכוי|Max|MAX|מקס|כאל|Cal|CAL|ויזה|Visa|Mastercard|מאסטרקארד|••|\\*\\*)");
 
   @Override public void onNotificationPosted(StatusBarNotification sbn) {
     try {
