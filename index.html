@@ -164,7 +164,7 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '8.5';
+const VERSION = '8.6';
 const WHATSNEW = [
   'הודעת "יתרה מעודכנת" מהבנק מעדכנת לבד את היתרה (באפליקציית האנדרואיד, או בהדבקה בכתיבה מהירה)',
   'תזכורת למנויים: בוחרים כמה ימים לפני החיוב הבא תקפוץ הודעה, כדי להחליט אם להמשיך או לבטל (בתוך התנועה או בתובנות)',
@@ -334,7 +334,7 @@ function defaults(){
 }
 function load(){
   let s = null; try { s = JSON.parse(localStorage.getItem(LS)); } catch(_) {}
-  K = Object.assign(defaults(), s || {}); applyUcats(); for (const k in K.rules || {}) if (isGenericDesc(k)){ delete K.rules[k]; }
+  K = Object.assign(defaults(), s || {}); applyUcats(); (K.tx || []).forEach(t => { if (t.amt > 0 && /הקבלה שלך|קבלה על הזמנה|receipt|google play|app store/i.test(t.desc || '')){ t.amt = -t.amt; if (/^(19|20)\d\d$/.test(t.card4 || '')) delete t.card4; t.mt = Date.now(); } }); for (const k in K.rules || {}) if (isGenericDesc(k)){ delete K.rules[k]; }
   for (const k of ['acct','goal','cfg','settings','onb','prof']) K[k] = Object.assign(defaults()[k], K[k] || {});
   let ch = 0; for (const t of K.tx || []) if (t.inst && t.inst[0] > 1 && !t.od && t.src !== 'bank'){ instShift(t); t.mt = Date.now(); ch++; }
   // תיקון חד־פעמי: "עירייה וממשלה" של מקס סווג בטעות כחשבונות בית (גני ילדים, מכללות, דרכונים…)
