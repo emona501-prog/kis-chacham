@@ -164,7 +164,7 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '8.4';
+const VERSION = '8.5';
 const WHATSNEW = [
   'הודעת "יתרה מעודכנת" מהבנק מעדכנת לבד את היתרה (באפליקציית האנדרואיד, או בהדבקה בכתיבה מהירה)',
   'תזכורת למנויים: בוחרים כמה ימים לפני החיוב הבא תקפוץ הודעה, כדי להחליט אם להמשיך או לבטל (בתוך התנועה או בתובנות)',
@@ -392,7 +392,7 @@ function goBack(){
 function updBack(){ const b = $('#hBack'); if (b) b.style.display = navStack.length || curView !== 'home' ? '' : 'none'; }
 function normDesc(s){ return String(s || '').replace(/[‎‏"'`״׳]/g, '').replace(/\s+/g, ' ').trim(); }
 // תיאור כללי בלי שם בית עסק – אסור ללמוד ממנו כלל לכל התנועות
-const GENERIC_DESC = /^(רכישה בכרטיס|קנייה בארנק|קנייה ב־Apple Pay|רכישה|קנייה|עסקה)$/;
+const GENERIC_DESC = /^(תנועה בבנק|רכישה בכרטיס|קנייה בארנק|קנייה ב־Apple Pay|רכישה|קנייה|עסקה)$/;
 function isGenericDesc(d){ return GENERIC_DESC.test(normDesc(d)); }
 function mkey(s){ return normDesc(s).toLowerCase().replace(/[0-9#*\/\\\-_.:,()]+/g, ' ').replace(/\s+/g, ' ').trim().split(' ').slice(0, 3).join(' '); }
 function cardIssuer(s){ for (const [id, rx] of CARD_ISSUERS) if (rx.test(s)) return id; return ''; }
@@ -2379,6 +2379,23 @@ function bankBalParse(text){
   if (dm){ const y = +dm[3] < 100 ? 2000 + +dm[3] : +dm[3]; d = y + '-' + pad(+dm[2]) + '-' + pad(+dm[1]); }
   return {bal: v, d, acct: (t.match(/(\d{3})#+(\d{2,4})/) || [])[0] || ''};
 }
+// "תנועות אחרונות": 10/12 : -9.00, 15/12 : 4,065.00 → תנועות בנק שעוד לא רשומות (ייבוא דף בנק יחליף אותן אחר כך)
+function bankTxParse(text){
+  const t = unBidi(String(text || '')), out = [], now = new Date(), re = /(\d{1,2})\/(\d{1,2})\s*:\s*(-?)\s*([\d,]+\.\d{2})\s*(-?)/g; let m;
+  while ((m = re.exec(t))){ const dd = +m[1], mm = +m[2]; let y = now.getFullYear(); if (mm > now.getMonth() + 2) y--;
+    const v = parseNum(m[4]); if (!v || dd > 31 || mm > 12) continue; out.push({d: y + '-' + pad(mm) + '-' + pad(dd), amt: (m[3] || m[5]) ? -v : v}); }
+  return out;
+}
+function addBankTxs(list){
+  let n = 0; const now = Date.now();
+  for (const x of list){
+    const d0 = new Date(x.d).getTime();
+    const has = K.tx.some(t => (t.amt > 0) === (x.amt > 0) && (Math.abs(t.amt - x.amt) < 0.01 || (t.instOrig != null && Math.abs(t.instOrig - x.amt) < 0.01)) && Math.abs(new Date(t.od || t.d).getTime() - d0) <= 864e5 * 3);
+    if (has) continue;
+    K.tx.push({id: 'm' + uid(), d: x.d, desc: 'תנועה בבנק', amt: x.amt, src: 'bank', manual: true, inBank: true, inCard: false, cat: x.amt > 0 ? 'incother' : 'other', note: 'נרשם מהודעת "תנועות אחרונות" של הבנק – אפשר לשנות קטגוריה. ייבוא דף בנק יחליף אותה בשורה המלאה.', mt: now}); n++;
+  }
+  return n;
+}
 function applyBankBal(b){
   if (!b || !K.acct) return false;
   if (K.acct.balDate && K.acct.balDate > b.d) return false; // יש כבר יתרה חדשה יותר
@@ -2393,12 +2410,12 @@ window.kisNativeTick = function(){
   const old = nlogGet(); if (old.length){ localStorage.removeItem('kis_nlog'); list = old.concat(list); }
   if (!list.length) return;
   const seen = new Set(K.tx.map(t => t.nid).filter(Boolean)), done = [], added = [], now = Date.now();
-  let balUp = null;
+  let balUp = null, bankNew = 0;
   for (const n of list){
     done.push(n.id); if (seen.has(n.id)) continue;
     const all0 = (n.title || '') + ' ' + (n.text || '');
     if (/יתרה\s*(מעודכנת|נוכחית)/.test(unBidi(all0))){ const b = bankBalParse(all0); if (b && applyBankBal(b)) balUp = b; continue; }
-    if (/תנועות\s*אחרונות/.test(unBidi(all0))) continue; // סכומים בלי סימן ובלי תיאור – לא רושמים, היתרה מעדכנת הכול
+    if (/תנועות\s*אחרונות/.test(unBidi(all0))){ bankNew += addBankTxs(bankTxParse(all0)); continue; }
     const x = notifParse(n); if (!x){ nlogAdd(n); continue; }
     const src = x.card4 && c4map()[x.card4] || (/מקס|max/i.test(n.title + n.text) ? 'max' : /כאל|cal/i.test(n.title + n.text) ? 'cal' : 'card');
     // אותה קנייה שכבר נרשמה (למשל גם מהארנק וגם ב־SMS) – לא פעמיים
@@ -2407,7 +2424,7 @@ window.kisNativeTick = function(){
     const ni = instFromText(n.title + ' ' + n.text); if (ni && t.amt < 0) setInst(t, ni);
     K.tx.push(t); added.push(t);
   }
-  if (balUp){ save(); renderAll(); toast(`היתרה עודכנה מהבנק: ${money(balUp.bal, true)} (${fmtD(balUp.d)})`); }
+  if (balUp || bankNew){ save(); renderAll(); toast([balUp ? `היתרה עודכנה מהבנק: ${money(balUp.bal, true)} (${fmtD(balUp.d)})` : '', bankNew ? `נוספו ${bankNew} תנועות בנק חדשות` : ''].filter(Boolean).join(' · ')); }
   KisNative.done(JSON.stringify(done));
   try { const lt = Math.max(...list.map(n => +n.time || 0)); if (lt) localStorage.setItem('kis_nlast', lt); } catch(_) {}
   if (added.length){ save(); renderAll(); toast(added.length === 1 ? `נרשמה קנייה: ${added[0].desc} ${money(-added[0].amt)}` : `נרשמו אוטומטית ${added.length} קניות`); }
@@ -2431,7 +2448,8 @@ function smsParse(text){
 }
 async function quickText(text){
   text = String(text || '').trim(); if (!text) return;
-  if (/יתרה\s*(מעודכנת|נוכחית)/.test(unBidi(text))){ const b = bankBalParse(text); if (b){ if (applyBankBal(b)){ save(); renderAll(); toast(`היתרה עודכנה: ${money(b.bal, true)} (${fmtD(b.d)})`); } else toast('כבר יש יתרה מעודכנת יותר'); return; } }
+  if (/תנועות\s*אחרונות/.test(unBidi(text)) && !/יתרה\s*מעודכנת/.test(unBidi(text))){ const n = addBankTxs(bankTxParse(text)); save(); renderAll(); toast(n ? `נוספו ${n} תנועות בנק חדשות` : 'כל התנועות כבר רשומות'); return; }
+  if (/יתרה\s*(מעודכנת|נוכחית)/.test(unBidi(text))){ const nb = /תנועות\s*אחרונות/.test(unBidi(text)) ? addBankTxs(bankTxParse(text)) : 0; const b = bankBalParse(text); if (b){ if (applyBankBal(b)){ save(); renderAll(); toast(`היתרה עודכנה: ${money(b.bal, true)} (${fmtD(b.d)})`); } else toast('כבר יש יתרה מעודכנת יותר'); return; } }
   const sm = smsParse(text); if (sm && !/\n.*\n/.test(text)) return qReview([sm]);
   const parts = qSplit(text);
   let items = parts.map(qParseOne);
