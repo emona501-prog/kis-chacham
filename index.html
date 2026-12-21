@@ -2013,7 +2013,7 @@ function renderHome(){
   const endLbl = (() => { const e = b.r.e; return `${e.getDate()}/${e.getMonth() + 1}`; })();
   el.innerHTML = `
     <div class="mnav"><button id="mPrev">${ICON.prev}</button><b>${b.r.label}</b><button id="mNext"${curKey >= nowKey() ? ' disabled style="opacity:.35"' : ''}>${ICON.next}</button></div>
-    ${searchBox()}${b.isNow ? quickBox() : ''}${b.isNow ? recentBox() : ''}
+    ${searchBox()}${b.isNow ? quickBox() : ''}${b.isNow ? pendHtml() : ''}${b.isNow ? recentBox() : ''}
     <div class="hero">
       <div class="lbl">${b.isNow ? (L >= 0 ? `מותר לבזבז עד ${endLbl}` : bankLimits ? `חסר כדי לסיים את החודש (${endLbl}) בלי חריגה` : 'חריגה מהתקציב החודש') : (b.left >= 0 ? 'נשאר בסוף החודש' : 'גירעון בחודש הזה')}</div>
       <div class="big${L < 0 ? ' neg' : ''}">${b.isNow && L < 0 && bankLimits ? money(-L) : money(L)}</div>
@@ -2031,7 +2031,6 @@ function renderHome(){
     ${unknownCardsHtml()}
     ${(() => { const n = fixedSuggestions().length; return n ? `<div class="card" id="sgCard" style="cursor:pointer;border:1.5px solid #cfe3f6"><h3>זיהינו ${n} חיובים/הכנסות שחוזרים כל חודש <span class="r" style="color:#2f6fa3;font-weight:700">לבדיקה</span></h3><small style="color:#6a7a8c">סלולר, אינטרנט, ביטוחים, משכורות… – להוסיף אותם כקבועים בלחיצה</small></div>` : ''; })()}
     ${(() => { const d = subDue(); return d.length ? `<div class="card" id="subDueCard" style="cursor:pointer;border:1.5px solid #f0c27a;background:#fffaf0"><h3>מנוי מתחדש בקרוב</h3>${d.map(x => `<div style="font-size:15px;margin:4px 0"><b>${esc(x.name)}</b> – ${money(x.amt)}, ${subWhen(x)}</div>`).join('')}<small style="color:#8a6d2b">לחצו כדי להחליט: להמשיך או לבטל</small></div>` : ''; })()}
-    ${pendHtml()}
     ${maaserHomeHtml()}
     ${tzedakaHomeHtml()}
     ${cardsHomeHtml()}
