@@ -164,12 +164,13 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '8.9';
+const VERSION = '9.0';
 // הודעות מידע שאינן קנייה: יתרה פנויה במסגרת, ניצול מסגרת, חיוב עתידי, קוד אימות וכו'
 // אפליקציות שאינן תשלום (צ'אט, עוזר חכם, דפדפן...) – לא נרשמות כקנייה גם אם מופיע בהן סכום
 const NOT_PAY_APP = /googlequicksearchbox|gemini|bard|chatgpt|openai|anthropic|claude|copilot|perplexity|telegram|whatsapp|chrome|firefox|browser|youtube|facebook|instagram|twitter|discord|signal|thoughtcrime|messenger|outlook|notes|keep|docs|translate/i;
 const NOT_PURCHASE = /לא חויב|לא חויבת|לא אושרה|לא אושר|לא בוצעה|לא בוצע|לא קיבלו|לא התקבל|נדחת|נכשל|בוטלה|בוטל|declined|failed|בקשת תשלום|מבקש(?:ת)? ממך|ממתין לאישור|היתרה הפנויה|יתרה פנויה|נוצלה|ניצול (?:ה)?מסגרת|מסגרת הכרטיס|מסגרת האשראי|חיוב עתידי|סכום החיוב הקרוב|קוד (?:אימות|הזדהות)|סיסמה חד/;
 const WHATSNEW = [
+  'בדיקה חכמה: התראה שנראית לא רגילה (סכום חריג, נוסח מוזר) לא נכנסת לחשבון עד שתאשר – והמערכת לומדת מכל תשובה',
   'הודעת "יתרה מעודכנת" מהבנק מעדכנת לבד את היתרה (באפליקציית האנדרואיד, או בהדבקה בכתיבה מהירה)',
   'תזכורת למנויים: בוחרים כמה ימים לפני החיוב הבא תקפוץ הודעה, כדי להחליט אם להמשיך או לבטל (בתוך התנועה או בתובנות)',
   'עסקה בתשלומים: בתוך התנועה בוחרים מספר תשלומים, ובחודש נספר רק התשלום הראשון (עסקה שזוהתה מהתראה כ"תשלומים" מתחלקת לבד)',
@@ -2030,6 +2031,7 @@ function renderHome(){
     ${unknownCardsHtml()}
     ${(() => { const n = fixedSuggestions().length; return n ? `<div class="card" id="sgCard" style="cursor:pointer;border:1.5px solid #cfe3f6"><h3>זיהינו ${n} חיובים/הכנסות שחוזרים כל חודש <span class="r" style="color:#2f6fa3;font-weight:700">לבדיקה</span></h3><small style="color:#6a7a8c">סלולר, אינטרנט, ביטוחים, משכורות… – להוסיף אותם כקבועים בלחיצה</small></div>` : ''; })()}
     ${(() => { const d = subDue(); return d.length ? `<div class="card" id="subDueCard" style="cursor:pointer;border:1.5px solid #f0c27a;background:#fffaf0"><h3>מנוי מתחדש בקרוב</h3>${d.map(x => `<div style="font-size:15px;margin:4px 0"><b>${esc(x.name)}</b> – ${money(x.amt)}, ${subWhen(x)}</div>`).join('')}<small style="color:#8a6d2b">לחצו כדי להחליט: להמשיך או לבטל</small></div>` : ''; })()}
+    ${pendHtml()}
     ${maaserHomeHtml()}
     ${tzedakaHomeHtml()}
     ${cardsHomeHtml()}
@@ -2089,6 +2091,7 @@ function bindHome(el){
   el.querySelectorAll('[data-acct]').forEach(r => r.onclick = () => editAcct(r.dataset.acct));
   el.querySelectorAll('[data-cat]').forEach(r => r.onclick = () => { txFilter = {cat: r.dataset.cat, key: curKey, q: ''}; show('tx'); });
   el.querySelectorAll('[data-stat]').forEach(d => d.onclick = () => statDetail(d.dataset.stat, curKey));
+  pendBind(el);
   const sdc = el.querySelector('#subDueCard'); if (sdc) sdc.onclick = () => subDueModal(subDue());
   el.querySelectorAll('[data-al]').forEach(d => d.onclick = () => { const a = d.dataset.al;
     if (a === 'bank'){ const h = el.querySelector('#heroCalc'); if (h) h.click(); }
@@ -2406,6 +2409,39 @@ function applyBankBal(b){
   if (K.acct.balDate && K.acct.balDate > b.d) return false; // יש כבר יתרה חדשה יותר
   K.acct.balance = b.bal; K.acct.balDate = b.d; K.acct.mt = Date.now(); return true;
 }
+// ===== בדיקת חשד: רק התראה שנראית לא רגילה נשאלת; התראה תקינה נרשמת בשקט. המערכת זוכרת כל תשובה =====
+function nSig(n){ // "תבנית" של הודעה: מאיזו אפליקציה + הנוסח בלי מספרים
+  const t = unBidi((n.title || '') + ' ' + (n.text || '')).replace(/[\d.,₪*•·#-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return String(n.pkg || '').split('.').slice(-2).join('.') + '|' + t.split(' ').slice(0, 7).join(' ');
+}
+function nLearned(n){ return ((K.nlearn || {})[nSig(n)] || {}).v; }
+function nLearn(sig, v){ K.nlearn = K.nlearn || {}; K.nlearn[sig] = {v, mt: Date.now()}; }
+function suspectReasons(x, n){
+  const r = [], all = unBidi((n.title || '') + ' ' + (n.text || '')), a = Math.abs(x.amt);
+  if (x.card4 && Math.round(a) === +x.card4) r.push('הסכום זהה ל־4 הספרות של הכרטיס');
+  if (Number.isInteger(a) && a >= 1990 && a <= 2035 && !/(?:₪|ש"ח|ש״ח)\s*0*\d/.test(all)) r.push('הסכום נראה כמו שנה');
+  const autos = K.tx.filter(t => t.nid && t.amt < 0).map(t => -t.amt).sort((p, q) => p - q), med = autos.length >= 5 ? autos[Math.floor(autos.length / 2)] : 150;
+  if (a >= 1500 && a >= med * 6) r.push('סכום גבוה בהרבה מהרגיל בהתראות');
+  if (isGenericDesc(x.desc) && a >= 400) r.push('אין שם של בית עסק');
+  if (/יתרה|מסגרת|סה"כ|סך הכל|תזכורת|צפוי|יחויב|יירד|הצעה|הלוואה|מבצע|הטבה|פרסומ|קבלה|חשבונית|דוח|הודעה על/.test(all)) r.push('הנוסח לא נראה כמו הודעת קנייה רגילה');
+  if (!/wallet|google\.android\.gms|spay|samsung|max|leumicard|cal|icc|isracard|amex|diners|bit|poalim|paybox|pepper|mizrahi|tefahot|leumi|discount|messag|sms|mms/i.test(n.pkg || '')) r.push('אפליקציה שלא שולחת בדרך כלל הודעות קנייה');
+  if (x.amt > 0) r.push('נראה כמו הכנסה ולא כמו קנייה');
+  if ((all.match(/\d[\d,]*\.\d{2}/g) || []).filter((v, i, arr) => arr.indexOf(v) === i).length > 2) r.push('יש בהודעה כמה סכומים שונים');
+  return r;
+}
+function pendHtml(){
+  const P = K.pend || []; if (!P.length) return '';
+  return `<div class="card" id="pendCard" style="border:1.5px solid #f0c27a;background:#fffaf0"><h3>צריך אישור ${P.length > 1 ? '(' + P.length + ')' : ''}</h3>
+    <small style="display:block;color:#8a6d2b;margin:-4px 0 8px;line-height:1.5">ההתראות האלה נראו לא רגילות, אז הן עוד לא נכנסו לחשבון. התשובה נשמרת – הודעות דומות לא יישאלו שוב.</small>
+    ${P.map((p, i) => `<div style="border-top:1px solid #f0e2c4;padding:8px 0"><div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(p.t.desc)}</b><b class="${p.t.amt > 0 ? 'pos' : 'neg'}">${money(p.t.amt, true)}</b></div>
+      <small style="display:block;color:#8a6d2b">${fmtD(p.t.d)} · ${esc(p.reasons.join(' · '))}</small>
+      <small style="display:block;color:#6a7a8c;margin:4px 0;line-height:1.45;max-height:4.5em;overflow:hidden">${esc(p.t.nraw || '')}</small>
+      <div class="btns" style="margin-top:6px"><button class="btn p" data-pok="${i}">כן, לרשום</button><button class="btn" data-pno="${i}">לא, זו לא ${p.t.amt > 0 ? 'הכנסה' : 'קנייה'}</button></div></div>`).join('')}</div>`;
+}
+function pendBind(el){
+  el.querySelectorAll('[data-pok]').forEach(b => b.onclick = () => { const p = K.pend.splice(+b.dataset.pok, 1)[0]; if (!p) return; K.tx.push(p.t); nLearn(p.sig, 'yes'); save(); renderAll(); toast('נרשם – הודעות כאלה ייכנסו מעכשיו בלי לשאול'); });
+  el.querySelectorAll('[data-pno]').forEach(b => b.onclick = () => { const p = K.pend.splice(+b.dataset.pno, 1)[0]; if (!p) return; nLearn(p.sig, 'no'); save(); renderAll(); toast('לא נרשם – המערכת למדה להתעלם מהודעות כאלה'); });
+}
 window.kisNativeTick = function(){
   try { localStorage.setItem('kis_ntick', Date.now()); } catch(_) {}
   try { fixCardAsAmount(); } catch(_) {}
@@ -2414,12 +2450,12 @@ window.kisNativeTick = function(){
   // התראות שלא זוהו בעבר – מנסים שוב (אחרי שיפור בזיהוי)
   const old = nlogGet(); if (old.length){ localStorage.removeItem('kis_nlog'); list = old.concat(list); }
   if (!list.length) return;
-  const seen = new Set(K.tx.map(t => t.nid).filter(Boolean)), done = [], added = [], now = Date.now();
+  const seen = new Set(K.tx.map(t => t.nid).concat((K.pend || []).map(p => p.t.nid)).filter(Boolean)), done = [], added = [], now = Date.now(); let pendN = 0;
   let balUp = null, bankNew = 0;
   for (const n of list){
     done.push(n.id); if (seen.has(n.id)) continue;
     const all0 = (n.title || '') + ' ' + (n.text || '');
-    if (NOT_PURCHASE.test(unBidi(all0)) || NOT_PAY_APP.test(n.pkg || '')) continue; // הודעת מידע (יתרה פנויה במסגרת וכו') – לא קנייה
+    if (NOT_PURCHASE.test(unBidi(all0)) || NOT_PAY_APP.test(n.pkg || '') || nLearned(n) === 'no') continue; // הודעת מידע (יתרה פנויה במסגרת וכו') – לא קנייה
     if (/יתרה\s*(מעודכנת|נוכחית)/.test(unBidi(all0))){ const b = bankBalParse(all0); if (b && applyBankBal(b)) balUp = b; continue; }
     if (/תנועות\s*אחרונות/.test(unBidi(all0))){ bankNew += addBankTxs(bankTxParse(all0)); continue; }
     const x = notifParse(n); if (!x){ nlogAdd(n); continue; }
@@ -2428,11 +2464,15 @@ window.kisNativeTick = function(){
     if (K.tx.some(t => t.manual && t.inCard && (Math.abs(t.amt - x.amt) < 0.01 || (t.instOrig != null && Math.abs(t.instOrig - x.amt) < 0.01)) && t.d === x.d && (t.desc === x.desc || t.nid || t.sal)) || qDupOf(x)) continue;
     const t = {id: 'm' + uid(), nid: n.id, d: x.d, desc: x.desc, amt: x.amt, src, card4: x.card4 || undefined, manual: true, inBank: false, inCard: true, cat: x.cat, note: 'נרשם אוטומטית מהתראה של ' + notifApp(n.pkg) + ' (בטלפון האנדרואיד)', nraw: ((n.title || '') + ' · ' + (n.text || '')).slice(0, 300), napp: notifApp(n.pkg), at: n.time || now, imp: '', mt: now};
     const ni = instFromText(n.title + ' ' + n.text); if (ni && t.amt < 0) setInst(t, ni);
+    t.nsig = nSig(n);
+    const why = nLearned(n) === 'yes' ? [] : suspectReasons(x, n);
+    if (why.length){ K.pend = K.pend || []; K.pend.push({t, reasons: why, sig: nSig(n)}); pendN++; continue; }
     K.tx.push(t); added.push(t);
   }
   if (balUp || bankNew){ save(); renderAll(); toast([balUp ? `היתרה עודכנה מהבנק: ${money(balUp.bal, true)} (${fmtD(balUp.d)})` : '', bankNew ? `נוספו ${bankNew} תנועות בנק חדשות` : ''].filter(Boolean).join(' · ')); }
   KisNative.done(JSON.stringify(done));
   try { const lt = Math.max(...list.map(n => +n.time || 0)); if (lt) localStorage.setItem('kis_nlast', lt); } catch(_) {}
+  if (pendN && !added.length){ save(); renderAll(); toast(`התראה אחת נראית לא רגילה – בדף הבית מחכה לאישור שלך`); }
   if (added.length){ save(); renderAll(); toast(added.length === 1 ? `נרשמה קנייה: ${added[0].desc} ${money(-added[0].amt)}` : `נרשמו אוטומטית ${added.length} קניות`); }
 };
 function smsParse(text){
@@ -2669,7 +2709,7 @@ function editTx(id){
       else { t.maaser = ms.checked; t.mt = now; }
       save(); renderAll(); toast(ms.checked ? 'נחשב למעשרות' : 'לא נחשב למעשרות');
     };
-    ov.querySelector('#etDel').onclick = () => { if (!confirm('למחוק את התנועה הזאת?')) return; if (t.manual && t.inBank && K.acct.balance != null && (!K.acct.balDate || t.d >= K.acct.balDate)){ K.acct.balance = Math.round((K.acct.balance - t.amt) * 100) / 100; K.acct.mt = Date.now(); } K.tx = K.tx.filter(x => x !== t); K.tomb[t.id] = Date.now(); save(); closeModal(); renderAll(); };
+    ov.querySelector('#etDel').onclick = () => { if (!confirm('למחוק את התנועה הזאת?')) return; if (t.manual && t.inBank && K.acct.balance != null && (!K.acct.balDate || t.d >= K.acct.balDate)){ K.acct.balance = Math.round((K.acct.balance - t.amt) * 100) / 100; K.acct.mt = Date.now(); } K.tx = K.tx.filter(x => x !== t); K.tomb[t.id] = Date.now(); if (t.nid && t.nraw && t.nsig && confirm('זו לא הייתה קנייה אמיתית?\nאם תאשר – המערכת תלמד להתעלם מהודעות דומות בעתיד.')) nLearn(t.nsig, 'no'); save(); closeModal(); renderAll(); };
   });
 }
 
