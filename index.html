@@ -164,11 +164,11 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '8.8';
+const VERSION = '8.9';
 // הודעות מידע שאינן קנייה: יתרה פנויה במסגרת, ניצול מסגרת, חיוב עתידי, קוד אימות וכו'
 // אפליקציות שאינן תשלום (צ'אט, עוזר חכם, דפדפן...) – לא נרשמות כקנייה גם אם מופיע בהן סכום
 const NOT_PAY_APP = /googlequicksearchbox|gemini|bard|chatgpt|openai|anthropic|claude|copilot|perplexity|telegram|whatsapp|chrome|firefox|browser|youtube|facebook|instagram|twitter|discord|signal|thoughtcrime|messenger|outlook|notes|keep|docs|translate/i;
-const NOT_PURCHASE = /היתרה הפנויה|יתרה פנויה|נוצלה|ניצול (?:ה)?מסגרת|מסגרת הכרטיס|מסגרת האשראי|חיוב עתידי|סכום החיוב הקרוב|קוד (?:אימות|הזדהות)|סיסמה חד/;
+const NOT_PURCHASE = /לא חויב|לא חויבת|לא אושרה|לא אושר|לא בוצעה|לא בוצע|לא קיבלו|לא התקבל|נדחת|נכשל|בוטלה|בוטל|declined|failed|בקשת תשלום|מבקש(?:ת)? ממך|ממתין לאישור|היתרה הפנויה|יתרה פנויה|נוצלה|ניצול (?:ה)?מסגרת|מסגרת הכרטיס|מסגרת האשראי|חיוב עתידי|סכום החיוב הקרוב|קוד (?:אימות|הזדהות)|סיסמה חד/;
 const WHATSNEW = [
   'הודעת "יתרה מעודכנת" מהבנק מעדכנת לבד את היתרה (באפליקציית האנדרואיד, או בהדבקה בכתיבה מהירה)',
   'תזכורת למנויים: בוחרים כמה ימים לפני החיוב הבא תקפוץ הודעה, כדי להחליט אם להמשיך או לבטל (בתוך התנועה או בתובנות)',
