@@ -164,8 +164,10 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '8.7';
+const VERSION = '8.8';
 // הודעות מידע שאינן קנייה: יתרה פנויה במסגרת, ניצול מסגרת, חיוב עתידי, קוד אימות וכו'
+// אפליקציות שאינן תשלום (צ'אט, עוזר חכם, דפדפן...) – לא נרשמות כקנייה גם אם מופיע בהן סכום
+const NOT_PAY_APP = /googlequicksearchbox|gemini|bard|chatgpt|openai|anthropic|claude|copilot|perplexity|telegram|whatsapp|chrome|firefox|browser|youtube|facebook|instagram|twitter|discord|signal|thoughtcrime|messenger|outlook|notes|keep|docs|translate/i;
 const NOT_PURCHASE = /היתרה הפנויה|יתרה פנויה|נוצלה|ניצול (?:ה)?מסגרת|מסגרת הכרטיס|מסגרת האשראי|חיוב עתידי|סכום החיוב הקרוב|קוד (?:אימות|הזדהות)|סיסמה חד/;
 const WHATSNEW = [
   'הודעת "יתרה מעודכנת" מהבנק מעדכנת לבד את היתרה (באפליקציית האנדרואיד, או בהדבקה בכתיבה מהירה)',
@@ -336,7 +338,7 @@ function defaults(){
 }
 function load(){
   let s = null; try { s = JSON.parse(localStorage.getItem(LS)); } catch(_) {}
-  K = Object.assign(defaults(), s || {}); applyUcats(); K.tx = (K.tx || []).filter(t => !(t.nraw && NOT_PURCHASE.test(String(t.nraw).replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069]/g, "")))); (K.tx || []).forEach(t => { if (t.amt > 0 && /הקבלה שלך|קבלה על הזמנה|receipt|google play|app store/i.test(t.desc || '')){ t.amt = -t.amt; if (/^(19|20)\d\d$/.test(t.card4 || '')) delete t.card4; t.mt = Date.now(); } }); for (const k in K.rules || {}) if (isGenericDesc(k)){ delete K.rules[k]; }
+  K = Object.assign(defaults(), s || {}); applyUcats(); K.tx = (K.tx || []).filter(t => !(t.nid && NOT_PAY_APP.test(String(t.napp || '') + ' ' + String(t.nraw || '').split(' · ')[0]))).filter(t => !(t.nraw && NOT_PURCHASE.test(String(t.nraw).replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069]/g, "")))); (K.tx || []).forEach(t => { if (t.amt > 0 && /הקבלה שלך|קבלה על הזמנה|receipt|google play|app store/i.test(t.desc || '')){ t.amt = -t.amt; if (/^(19|20)\d\d$/.test(t.card4 || '')) delete t.card4; t.mt = Date.now(); } }); for (const k in K.rules || {}) if (isGenericDesc(k)){ delete K.rules[k]; }
   for (const k of ['acct','goal','cfg','settings','onb','prof']) K[k] = Object.assign(defaults()[k], K[k] || {});
   let ch = 0; for (const t of K.tx || []) if (t.inst && t.inst[0] > 1 && !t.od && t.src !== 'bank'){ instShift(t); t.mt = Date.now(); ch++; }
   // תיקון חד־פעמי: "עירייה וממשלה" של מקס סווג בטעות כחשבונות בית (גני ילדים, מכללות, דרכונים…)
@@ -2320,7 +2322,7 @@ async function qParseAI(text, parts){
 const unBidi = s => String(s || '').replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF\u00AD]/g, '').replace(/\u00A0/g, ' ');
 function notifParse(n){
   const title = unBidi(n.title).trim(), text = unBidi(n.text).trim(), all = title + ' ' + text;
-  if (NOT_PURCHASE.test(all)) return null;
+  if (NOT_PURCHASE.test(all) || NOT_PAY_APP.test(n.pkg || '')) return null;
   // Google Pay מציג לפעמים את ההתראה דרך "שירותי Google Play" (com.google.android.gms) ולא מהארנק עצמו
   const wallet = /wallet|spay|google\.android\.gms|paisa|walletnfc/i.test(n.pkg || '');
   if (!wallet){ const r = smsParse(all); if (r){ r.d = n.time ? ymd(new Date(n.time)) : r.d; return r; } if (!/(?:•|\*|·){2,}\s*\d{4}|Max|מקס|כאל|Visa|ויזה|Mastercard|מאסטרקארד|ארנק|Wallet/i.test(all)) return null; }
@@ -2417,7 +2419,7 @@ window.kisNativeTick = function(){
   for (const n of list){
     done.push(n.id); if (seen.has(n.id)) continue;
     const all0 = (n.title || '') + ' ' + (n.text || '');
-    if (NOT_PURCHASE.test(unBidi(all0))) continue; // הודעת מידע (יתרה פנויה במסגרת וכו') – לא קנייה
+    if (NOT_PURCHASE.test(unBidi(all0)) || NOT_PAY_APP.test(n.pkg || '')) continue; // הודעת מידע (יתרה פנויה במסגרת וכו') – לא קנייה
     if (/יתרה\s*(מעודכנת|נוכחית)/.test(unBidi(all0))){ const b = bankBalParse(all0); if (b && applyBankBal(b)) balUp = b; continue; }
     if (/תנועות\s*אחרונות/.test(unBidi(all0))){ bankNew += addBankTxs(bankTxParse(all0)); continue; }
     const x = notifParse(n); if (!x){ nlogAdd(n); continue; }
