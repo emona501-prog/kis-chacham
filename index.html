@@ -172,12 +172,13 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '10.0';
+const VERSION = '10.1';
 // הודעות מידע שאינן קנייה: יתרה פנויה במסגרת, ניצול מסגרת, חיוב עתידי, קוד אימות וכו'
 // אפליקציות שאינן תשלום (צ'אט, עוזר חכם, דפדפן...) – לא נרשמות כקנייה גם אם מופיע בהן סכום
 const NOT_PAY_APP = /googlequicksearchbox|gemini|bard|chatgpt|openai|anthropic|claude|copilot|perplexity|telegram|whatsapp|chrome|firefox|browser|youtube|facebook|instagram|twitter|discord|signal|thoughtcrime|messenger|outlook|notes|keep|docs|translate/i;
 const NOT_PURCHASE = /לא חויב|לא חויבת|לא אושרה|לא אושר|לא בוצעה|לא בוצע|לא קיבלו|לא התקבל|נדחת|נכשל|בוטלה|בוטל|declined|failed|בקשת תשלום|מבקש(?:ת)? ממך|ממתין לאישור|היתרה הפנויה|יתרה פנויה|נוצלה|ניצול (?:ה)?מסגרת|מסגרת הכרטיס|מסגרת האשראי|חיוב עתידי|סכום החיוב הקרוב|קוד (?:אימות|הזדהות)|סיסמה חד/;
 const WHATSNEW = [
+  'העוזר החכם ממשיך לענות גם בלי אינטרנט או כשנגמרת המכסה של גוגל – מתוך הנתונים שבטלפון',
   'חדש: העוזר החכם! הכפתור הכתום הצף – שואלים אותו כל דבר על הכסף: כמה להפקיד, כמה מותר להוציא, איפה לצמצם. הוא גם זורק תובנה אישית בכל כניסה',
   'המערכת לומדת מטעויות: אם סכום שנקלט מהתראה לא נכון – לוחצים "לא נכון? תיקון", והודעות דומות ייקראו נכון מעכשיו',
   'אפשר להכניס את סכום החיוב הקרוב מאפליקציית מקס – והתחזית תחשב לפיו',
@@ -1209,7 +1210,7 @@ function billOvModal(){
     ov.querySelector('#boOk').onclick = () => { const v = parseNum(ov.querySelector('#boAmt').value); if (!v || v < 0) return toast('כתוב סכום');
       const c4 = (K.tx.find(t => t.src === 'max' && t.card4) || {}).card4;
       K.billOv = {amt: Math.abs(v), chg: nextBillDate(), d: ymd(new Date()), src: 'max', card4: c4, mt: Date.now()}; save(); closeModal(); renderAll(); toast('התחזית עודכנה לפי החיוב במקס'); };
-    const dl = ov.querySelector('#boDel'); if (dl) dl.onclick = () => { delete K.billOv; save(); closeModal(); renderAll(); };
+    const dl = ov.querySelector('#boDel'); if (dl) dl.onclick = () => { K.billOv = {amt: 0, mt: Date.now()}; save(); closeModal(); renderAll(); };
   });
 }
 
@@ -2566,10 +2567,48 @@ function botSetup(then){
     ov.querySelector('#bwOk').onclick = () => { const n = ov.querySelector('#bwN').value.trim(); if (!n) return toast('כתבו שם'); localStorage.setItem('kis_bot', JSON.stringify({name: n, g})); closeModal(); then && setTimeout(then, 150); };
   });
 }
+// תשובות מהנתונים שבטלפון, בלי גוגל – כשאין מפתח, אין אינטרנט או שנגמרה המכסה
+function botLocal(q){
+  const w = botWho(), n = w.name, {P, co, end, need, free} = botNums(), C = botContext(), t = ' ' + unBidi(q).replace(/(\d),(?=\d{3})/g, '$1').replace(/[?!,"']|\.(?!\d)/g, ' ').replace(/\s+/g, ' ') + ' ';
+  const has = re => re.test(t), line = (a, b) => `• ${a}: ${b}`, till = `עד ה־${P.endLbl}`, L = [];
+  const cats = Object.entries(C.spendByCategoryThisCycle).sort((a, b) => b[1] - a[1]);
+  const main = !co ? `${n}, עוד אין לי יתרת בנק, אז אי אפשר לחשב מאזן. ${bg('עדכני', 'עדכן')} יתרה בדף הבית.`
+    : need > 0 ? `${n}, לפי המאזן חסרים ${money(need)} ${till} כדי לא לעבור את המסגרת.` : free > 0 ? `${n}, אפשר להוציא עוד ${money(free)} ${till}, בערך ${money(C.answer.perDay)} ליום.` : `${n}, אנחנו בדיוק על הקו ${till}. עדיף לא להוציא על מה שלא הכרחי.`;
+  const num = (t.match(/(\d[\d,]*(?:\.\d+)?)/) || [])[1], v = num ? parseNum(num) : 0;
+  if (v && co && has(/ (אם|אפשר|מותר|לקנות|אקנה|אוציא|אפקיד|להפקיד) /)){
+    const dep = has(/אפקיד|להפקיד/), e2 = Math.round(end + (dep ? v : -v));
+    return `${n}, אם ${dep ? bg('תפקידי', 'תפקיד') : bg('תוציאי', 'תוציא')} ${money(v)}: ` + (e2 >= 0 ? `נשארים בתוך המסגרת, עם מרווח של ${money(e2)} ${till}.` : `יחסרו ${money(-e2)} ${till}.${dep ? '' : ' אם זה לא דחוף – עדיף לחכות.'}`);
+  }
+  if (has(/להפקיד|הפקדה|אפקיד|חסר|גירעון|גרעון|חריגה|לחרוג/)) return need > 0 ? `${main}\n\nזה הסכום להפקדה. קשה בבת אחת? אפשר חצי הפקדה (${money(Math.ceil(need / 2))}) וחצי צמצום. ${bg('תשאלי', 'תשאל')} אותי "איפה אפשר לצמצם".` : main + ' אין צורך להפקיד כרגע.';
+  if (has(/לצמצם|לחסוך|חיסכון|להוריד|לקצץ/)){
+    if (cats.length) L.push('לפי ההוצאות מתחילת החודש, הכי הרבה כסף הלך על:', ...cats.slice(0, 4).map(([k, x]) => `${line(k, money(x))} (צמצום של עשירית = ${money(x / 10)})`));
+    if (C.subscriptions.length) L.push('', 'מנויים ששווה לבדוק אם צריך:', ...C.subscriptions.slice(0, 4).map(x => line(x.name, money(x.amount) + ' בחודש')));
+    return L.length ? `${n}, ${bg('בואי', 'בוא')} נראה.\n` + L.join('\n') : `${n}, עוד אין מספיק הוצאות החודש כדי להמליץ.`;
+  }
+  if (has(/משכנתא|הלווא|הלוואות/)) return C.loans.length ? `${n}, ההלוואות והמשכנתא בחודש:\n` + C.loans.map(l => line(l.name, money(l.monthly))).join('\n') : 'לא מוגדרות הלוואות במערכת.';
+  if (has(/תשלומים/)) return C.installmentsLeft.length ? `${n}, תשלומים שעוד נשארו:\n` + C.installmentsLeft.slice(0, 8).map(x => line(x.what, `${money(x.perMonth)} בחודש, עוד ${x.paymentsLeft}`)).join('\n') : 'אין תשלומים פתוחים.';
+  if (has(/מנוי/)) return C.subscriptions.length ? `${n}, המנויים והחיובים החוזרים:\n` + C.subscriptions.map(x => line(x.name, `${money(x.amount)}, הבא ב־${fmtD(x.next)}`)).join('\n') : 'לא זוהו מנויים.';
+  if (co && has(/אשראי|כרטיס|מקס|חיוב/)) return `${n}, חיוב האשראי הקרוב (${fmtD(nextBillDate())}): ${money(C.bank.cardBillNext)}${co.ov ? ', לפי הסכום שהוזן מאפליקציית מקס.' : '. זה חישוב מהקניות שנקלטו, ויכול להיות שהסכום האמיתי גבוה יותר. כדאי להכניס את "יתרה לחיוב" ממקס.'}`;
+  if (co && has(/יתרה|עוש|בבנק|בחשבון/)) return `${n}, היתרה בבנק נכון ל־${fmtD(co.balDate)}: ${money(co.bal, true)}, והמסגרת ${money(co.frame)}.\n${main}`;
+  if (has(/קבוע/)){ const out = C.fixed.filter(f => f.type === 'expense'); return `${n}, הקבועות בחודש (כולל הלוואות): ${money(C.monthly.fixedExpensesInclLoans)}\n` + out.map(f => line(f.name, money(f.amount))).join('\n'); }
+  if (has(/הכנס|משכורת|נכנס/)){ const inc = C.fixed.filter(f => f.type === 'income'); return `${n}, ההכנסות הקבועות בחודש: ${money(C.monthly.fixedIncome)}\n` + inc.map(f => line(f.name, money(f.amount) + (f.cash ? ' (מזומן)' : ''))).join('\n') + (co ? `\nעוד צפוי להיכנס לבנק החודש: ${money(C.bank.incomeStillToCome)}` : ''); }
+  // קטגוריה או בית עסק: "כמה הוצאנו על אוכל", "כמה הלך ברמי לוי"
+  const stop = /^(כמה|הוצאנו|הוצאתי|הוצאות|הלך|הלכו|יצא|על|של|את|החודש|היה|היו|שלי|שלנו|זה|לנו|לי|כסף|מה|יש|אני|אנחנו|עד|עכשיו|איפה|בחודש)$/;
+  const words = t.trim().split(' ').filter(x => x.length > 2 && !stop.test(x)), cyc = K.tx.filter(x => txCycle(x) === P.key && x.amt < 0 && !NOSPEND.includes(x.cat));
+  const forms = x => /^[בלהמ]/.test(x) && x.length > 3 ? [x, x.slice(1)] : [x];
+  if (words.length && !has(/מותר|מאזן|מצב/)){
+    const fits = x => { const hay = (x.desc + ' ' + catOf(x).name).toLowerCase(); return words.every(y => forms(y.toLowerCase()).some(f => hay.includes(f))); }, hit = cyc.filter(fits);
+    if (hit.length) return `${n}, מתחילת החודש: ${money(-hit.reduce((a, x) => a + x.amt, 0))} ב־${hit.length} תנועות.\n` + hit.sort((a, b) => a.amt - b.amt).slice(0, 5).map(x => line(`${x.desc} ${fmtD(x.d)}`, money(-x.amt))).join('\n');
+    const old = K.tx.filter(x => x.amt < 0 && !NOSPEND.includes(x.cat) && fits(x)).sort((a, b) => a.d < b.d ? 1 : -1);
+    if (old.length) return `${n}, מתחילת החודש (${fmtD(C.cycle.from)}) לא מצאתי הוצאה כזאת. קודם היו ${old.length} תנועות, האחרונות:\n` + old.slice(0, 5).map(x => line(`${x.desc} ${fmtD(x.d)}`, money(-x.amt))).join('\n');
+  }
+  if (has(/הוצאנו|הוצאתי|הוצאות|יצא/) && cats.length) return `${n}, ההוצאות מתחילת החודש:\n` + cats.slice(0, 8).map(([k, x]) => line(k, money(x))).join('\n');
+  if (has(/מותר|להוציא|לבזבז|להשתמש|מאזן|מצב|סיכום/)) return main + (co ? `\n\n${line('יתרה בבנק', money(co.bal, true))}\n${line('עוד צפוי להיכנס', money(C.bank.incomeStillToCome))}\n${line('קבועות שעוד ירדו', money(C.bank.fixedStillToGoDown))}\n${line('חיוב אשראי קרוב', money(C.bank.cardBillNext))}` : '');
+  return `${main}\n\nאת השאלה הזאת אני לא יודע לענות בלי החיבור לגוגל. בינתיים אפשר לשאול אותי על: הפקדה, כמה מותר להוציא, צמצום, יתרה, חיוב אשראי, הכנסות, קבועות, הלוואות, תשלומים, מנויים, או "כמה הוצאנו על...".`;
+}
 async function botAsk(q, hist){
   const key = aiKey(), w = botWho();
-  if (!key){ const {P, need, free} = botNums();
-    return {reply: (need > 0 ? `${w.name}, לפי המאזן צריך להפקיד ${money(need)} עד ה־${P.endLbl} כדי לא לחרוג מהמסגרת.` : `${w.name}, אין חשש לגירעון כרגע: מותר להשתמש עוד ב־${money(free)} עד ה־${P.endLbl}.`) + '\n\nכדי שאוכל לענות על כל שאלה ולנהל שיחה – צריך להדביק בטלפון הזה את מפתח ה־Gemini (הגדרות ← מפתח Gemini).'}; }
+  if (!key) return {reply: botLocal(q), src: 'תשובה מהנתונים שבטלפון. לשיחה חופשית צריך מפתח Gemini בהגדרות.'};
   const sys = `אתה העוזר החכם של "כיס חכם" – אפליקציה לניהול הכסף של משפחה. אתה מדבר עכשיו עם ${w.name} (${w.g === 'm' ? 'גבר – פנה בלשון זכר' : 'אישה – פני בלשון נקבה'}). פנה תמיד בשם, באופן אישי וחם.
 האופי שלך: הומוריסטי, קליל ומצחיק – אבל רציני לגמרי כשזה נוגע לכסף. עברית פשוטה ויומיומית, בלי מונחים מקצועיים (לא "להוזיל הוצאות" אלא "לצמצם", "לחסוך"). משפטים קצרים. בלי אימוג'ים. מעודד ולא שיפוטי ("יש לכם הכנסות יפות ברוך השם, בוא נעשה סדר").
 התפקיד: לשמור שהחשבון לא ייכנס לגירעון. לומר כמה צריך להפקיד, כמה מותר להוציא, איפה אפשר לצמצם (לפי הקטגוריות והתנועות האמיתיות), ולהציע תוכנית מעשית (למשל: כמה להפקיד כל חודש ובמה לצמצם).
@@ -2583,17 +2622,20 @@ async function botAsk(q, hist){
 DATA: ${JSON.stringify(botContext())}`;
   const contents = hist.slice(-10).map(m => ({role: m.r === 'u' ? 'user' : 'model', parts: [{text: m.t}]})).concat([{role: 'user', parts: [{text: q}]}]);
   let lastErr = '';
-  for (const model of [K.settings.aiModel || 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash']){
+  const keys = [...new Set([key, K.settings.aiKey2].filter(Boolean))], models = [...new Set([K.settings.aiModel || 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'])];
+  // לכל מודל מכסה משלו; אחרי שכולם נגמרו – מפתח הגיבוי, ואחריו תשובה מהנתונים שבטלפון
+  let quota = false;
+  if (navigator.onLine) for (const [ak, model] of keys.flatMap(k => models.map(m => [k, m]))){
     try {
       const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 30000);
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {method: 'POST', signal: ac.signal, headers: {'Content-Type': 'application/json'},
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(ak)}`, {method: 'POST', signal: ac.signal, headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({systemInstruction: {parts: [{text: sys}]}, contents, generationConfig: {responseMimeType: 'application/json', temperature: 0.7}})});
-      clearTimeout(tm); const j = await r.json(); if (j.error){ lastErr = j.error.message || ''; continue; }
+      clearTimeout(tm); const j = await r.json(); if (j.error){ lastErr = j.error.message || ''; if (j.error.code === 429 || /quota|exhausted/i.test(lastErr)) quota = true; continue; }
       const txt = j.candidates[0].content.parts.map(p => p.text || '').join(''); let o; try { o = JSON.parse(txt); } catch(_) { o = {reply: txt}; }
       if (o && o.reply) return o;
     } catch(e){ lastErr = e.message || ''; }
   }
-  return {reply: /quota|exceeded|rate/i.test(lastErr) ? 'נגמרה לי המכסה היומית של גוגל... אחזור מחר רענן. בינתיים המספרים בדף הבית מעודכנים.' : 'לא הצלחתי להתחבר כרגע. נסו שוב בעוד רגע.'};
+  return {reply: botLocal(q), src: quota ? 'נגמרה המכסה היומית של גוגל, אז עניתי מהנתונים שבטלפון.' : 'אין חיבור לגוגל כרגע, אז עניתי מהנתונים שבטלפון.'};
 }
 function botActLabel(a){ return a.type === 'add_tx' ? `לרשום ${a.kind === 'in' ? 'הכנסה' : 'הוצאה'}: ${a.desc || ''} ${money(Math.abs(+a.amount || 0))}` : a.type === 'set_card_bill' ? `לעדכן חיוב אשראי קרוב: ${money(+a.amount || 0)}` : a.type === 'open' ? 'לפתוח את המסך' : ''; }
 function botDo(a){
@@ -2614,11 +2656,11 @@ function botOpen(first){
     <div id="bChips" style="display:flex;gap:6px;overflow-x:auto;padding:6px 0">${chips.map(c => `<button class="btn" data-chip style="white-space:nowrap;padding:6px 12px;min-height:0;font-size:14px">${c}</button>`).join('')}</div>
     </div><div class="sf"><div style="display:flex;gap:8px"><input class="in" id="bIn" placeholder="${bg('שאלי', 'שאל')} אותי כל דבר..." style="flex:1"><button class="btn p" id="bGo" style="min-width:64px">שליחה</button></div></div>`, ov => {
     const log = ov.querySelector('#bLog'), inp = ov.querySelector('#bIn');
-    const draw = () => { log.innerHTML = hist.map((m, i) => `<div class="bmsg ${m.r}">${esc(m.t)}${m.a && !m.done ? `<div style="margin-top:8px"><button class="btn p" data-act="${i}" style="padding:6px 12px;min-height:0;font-size:14px">${esc(botActLabel(m.a))}</button></div>` : ''}</div>`).join(''); log.scrollTop = 1e6;
+    const draw = () => { log.innerHTML = hist.map((m, i) => `<div class="bmsg ${m.r}">${esc(m.t)}${m.src ? `<small style="display:block;margin-top:6px;color:#7a8796;font-size:12.5px">${esc(m.src)}</small>` : ''}${m.a && !m.done ? `<div style="margin-top:8px"><button class="btn p" data-act="${i}" style="padding:6px 12px;min-height:0;font-size:14px">${esc(botActLabel(m.a))}</button></div>` : ''}</div>`).join(''); log.scrollTop = 1e6;
       log.querySelectorAll('[data-act]').forEach(b => b.onclick = () => { const m = hist[+b.dataset.act]; m.done = 1; botSave(hist); botDo(m.a); if (document.getElementById('bLog')) draw(); }); };
     const send = async q => { q = (q || '').trim(); if (!q) return; inp.value = ''; const before = hist.slice(); hist.push({r: 'u', t: q}); draw();
       const wait = document.createElement('div'); wait.className = 'bmsg b'; wait.textContent = 'חושב...'; log.appendChild(wait); log.scrollTop = 1e6;
-      const o = await botAsk(q, before); hist.push({r: 'b', t: String(o.reply || ''), a: o.action && o.action.type ? o.action : undefined}); botSave(hist); if (document.getElementById('bLog')) draw(); };
+      const o = await botAsk(q, before); hist.push({r: 'b', t: String(o.reply || ''), a: o.action && o.action.type ? o.action : undefined, src: o.src}); botSave(hist); if (document.getElementById('bLog')) draw(); };
     ov.querySelector('#bGo').onclick = () => send(inp.value); inp.onkeydown = e => { if (e.key === 'Enter') send(inp.value); };
     ov.querySelectorAll('[data-chip]').forEach(b => b.onclick = () => send(b.textContent));
     ov.querySelector('#bClr').onclick = () => { hist = [{r: 'b', t: botTipText() || `שלום ${w.name}!`}]; botSave(hist); draw(); };
@@ -3051,7 +3093,9 @@ function renderSet(){
     </div>
     <div class="card"><h3>קריאת PDF וצילומים</h3>
       <label class="f">מפתח Gemini ${!K.settings.aiKey && aiKey() ? '<span class="pill">נלקח מאפליקציה אחרת בטלפון</span>' : ''}</label><input class="in" id="sKey" type="password" autocomplete="off" style="direction:ltr" placeholder="${aiKey() ? '••••••••' : 'מדביקים כאן את המפתח'}" value="${esc(K.settings.aiKey)}">
-      <small style="color:#6a7a8c;display:block;margin-top:6px;line-height:1.5">נחוץ רק לקבצי PDF. קבצי אקסל נקראים בלי מפתח ובלי אינטרנט.</small>
+      <small style="color:#6a7a8c;display:block;margin-top:6px;line-height:1.5">נחוץ לשיחה עם העוזר, לצילומים ולקבצי PDF. קבצי אקסל נקראים בלי מפתח ובלי אינטרנט.</small>
+      <label class="f">מפתח גיבוי לעוזר (לא חובה)</label><input class="in" id="sKey2" type="password" autocomplete="off" style="direction:ltr" value="${esc(K.settings.aiKey2 || '')}">
+      <small style="color:#6a7a8c;display:block;margin-top:6px;line-height:1.5">העוזר עובר אליו אם המפתח הראשי לא עונה. שניהם נשמרים רק בטלפון הזה.</small>
     </div>
     <div class="card"><h3>ייבואים שבוצעו</h3>
       <small style="color:#6a7a8c;display:block;margin:-4px 0 6px">כל שורה היא פעם אחת שבה טענתם קבצים. תנועה שכבר קיימת לא נכנסת פעמיים, גם אם טוענים את אותו קובץ שוב.</small>
@@ -3073,6 +3117,7 @@ function renderSet(){
   el.querySelectorAll('[data-ac]').forEach(r => r.onclick = () => editAcct(r.dataset.ac));
   num('#sSave', v => { K.goal.savePct = Math.max(0, Math.min(80, v || 0)); K.goal.mt = Date.now(); });
   num('#sCycle', v => { K.cfg.cycleDay = Math.max(1, Math.min(28, v || 1)); K.cfg.mt = Date.now(); curKey = null; });
+  el.querySelector('#sKey2').onchange = e => { K.settings.aiKey2 = e.target.value.trim(); save(true); toast('נשמר'); };
   el.querySelector('#sKey').onchange = e => { K.settings.aiKey = e.target.value.trim(); save(true); toast('נשמר'); };
   el.querySelectorAll('[data-addfx]').forEach(b => b.onclick = () => editFixed(null, b.dataset.addfx));
   const na = el.querySelector('#naOn'); if (na) na.onclick = () => KisNative.openAccess();
@@ -3215,7 +3260,7 @@ async function syncApi(q){
   const ac = new AbortController(), t = setTimeout(() => ac.abort(), 25000);
   try { const r = await fetch(SYNC_URL, {method: 'POST', body: JSON.stringify(q), signal: ac.signal}); return await r.json(); } finally { clearTimeout(t); }
 }
-function payload(){ return JSON.stringify({v: 1, app: 'kis', tx: K.tx, rules: K.rules, fixed: K.fixed, loans: K.loans, cards: K.cards, accts: K.accts, maaserRules: K.maaserRules, ucats: K.ucats, subRem: K.subRem, acct: K.acct, goal: K.goal, cfg: K.cfg, prof: K.prof, imports: K.imports, tomb: K.tomb}); }
+function payload(){ return JSON.stringify({v: 1, app: 'kis', tx: K.tx, rules: K.rules, fixed: K.fixed, loans: K.loans, cards: K.cards, accts: K.accts, maaserRules: K.maaserRules, ucats: K.ucats, subRem: K.subRem, billOv: K.billOv, nlearn: K.nlearn, acct: K.acct, goal: K.goal, cfg: K.cfg, prof: K.prof, imports: K.imports, tomb: K.tomb}); }
 function mergeIn(R){
   if (!R || R.app !== 'kis') return;
   const tomb = Object.assign({}, R.tomb || {}); for (const k in K.tomb) tomb[k] = Math.max(tomb[k] || 0, K.tomb[k]);
@@ -3235,6 +3280,8 @@ function mergeIn(R){
   for (const l of R.loans || []){ const o = lm.get(l.id); if (!o || (l.mt || 0) > (o.mt || 0)) lm.set(l.id, l); }
   K.loans = [...lm.values()].filter(l => !(tomb['l:' + l.id] && tomb['l:' + l.id] >= (l.mt || 0)));
   for (const k in R.maaserRules || {}){ const a = R.maaserRules[k], b = (K.maaserRules || {})[k]; if (!b || (a.mt || 0) > (b.mt || 0)){ K.maaserRules = K.maaserRules || {}; K.maaserRules[k] = a; } }
+  if (R.billOv && (R.billOv.mt || 0) > ((K.billOv || {}).mt || 0)) K.billOv = R.billOv;
+  for (const k in R.nlearn || {}){ const a = R.nlearn[k], b = (K.nlearn || {})[k]; if (!b || (a.mt || 0) > (b.mt || 0)){ K.nlearn = K.nlearn || {}; K.nlearn[k] = a; } }
   for (const k in R.subRem || {}){ const a = R.subRem[k], b = (K.subRem || {})[k]; if (!b || (a.mt || 0) > (b.mt || 0)){ K.subRem = K.subRem || {}; K.subRem[k] = a; } }
   for (const k in R.ucats || {}){ const a = R.ucats[k], b = (K.ucats || {})[k]; if (!b || (a.mt || 0) > (b.mt || 0)){ K.ucats = K.ucats || {}; K.ucats[k] = a; } }
   applyUcats();
