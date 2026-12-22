@@ -164,7 +164,7 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '9.2';
+const VERSION = '9.3';
 // הודעות מידע שאינן קנייה: יתרה פנויה במסגרת, ניצול מסגרת, חיוב עתידי, קוד אימות וכו'
 // אפליקציות שאינן תשלום (צ'אט, עוזר חכם, דפדפן...) – לא נרשמות כקנייה גם אם מופיע בהן סכום
 const NOT_PAY_APP = /googlequicksearchbox|gemini|bard|chatgpt|openai|anthropic|claude|copilot|perplexity|telegram|whatsapp|chrome|firefox|browser|youtube|facebook|instagram|twitter|discord|signal|thoughtcrime|messenger|outlook|notes|keep|docs|translate/i;
@@ -842,7 +842,7 @@ function reviewImport(res, frame, balInfo){
       ov.querySelector('#riPaste').onclick = async () => { try { ov.querySelector('#riKey').value = (await navigator.clipboard.readText()).trim(); } catch(_) { ov.querySelector('#riKey').focus(); } };
       kg.onclick = () => {
         const k = ov.querySelector('#riKey').value.trim();
-        if (!/^AIza[\w-]{20,}$/.test(k)) return toast('המפתח לא נראה תקין – הוא מתחיל ב-AIza');
+        if (!/^[\w.-]{20,}$/.test(k)) return toast('המפתח לא נראה תקין – העתק אותו שוב בשלמותו');
         K.settings.aiKey = k; save(true);
         const again = failedFiles.slice(); const g = ov.querySelector('#riGo');
         if (g){ g.click(); setTimeout(() => processFiles(again), 600); } else processFiles(again);
