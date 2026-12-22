@@ -164,12 +164,13 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '9.4';
+const VERSION = '9.5';
 // הודעות מידע שאינן קנייה: יתרה פנויה במסגרת, ניצול מסגרת, חיוב עתידי, קוד אימות וכו'
 // אפליקציות שאינן תשלום (צ'אט, עוזר חכם, דפדפן...) – לא נרשמות כקנייה גם אם מופיע בהן סכום
 const NOT_PAY_APP = /googlequicksearchbox|gemini|bard|chatgpt|openai|anthropic|claude|copilot|perplexity|telegram|whatsapp|chrome|firefox|browser|youtube|facebook|instagram|twitter|discord|signal|thoughtcrime|messenger|outlook|notes|keep|docs|translate/i;
 const NOT_PURCHASE = /לא חויב|לא חויבת|לא אושרה|לא אושר|לא בוצעה|לא בוצע|לא קיבלו|לא התקבל|נדחת|נכשל|בוטלה|בוטל|declined|failed|בקשת תשלום|מבקש(?:ת)? ממך|ממתין לאישור|היתרה הפנויה|יתרה פנויה|נוצלה|ניצול (?:ה)?מסגרת|מסגרת הכרטיס|מסגרת האשראי|חיוב עתידי|סכום החיוב הקרוב|קוד (?:אימות|הזדהות)|סיסמה חד/;
 const WHATSNEW = [
+  'המערכת לומדת מטעויות: אם סכום שנקלט מהתראה לא נכון – לוחצים "לא נכון? תיקון", והודעות דומות ייקראו נכון מעכשיו',
   'אפשר להכניס את סכום החיוב הקרוב מאפליקציית מקס – והתחזית תחשב לפיו',
   'בדיקה חכמה: התראה שנראית לא רגילה (סכום חריג, נוסח מוזר) לא נכנסת לחשבון עד שתאשר – והמערכת לומדת מכל תשובה',
   'הודעת "יתרה מעודכנת" מהבנק מעדכנת לבד את היתרה (באפליקציית האנדרואיד, או בהדבקה בכתיבה מהירה)',
@@ -2456,6 +2457,17 @@ function nSig(n){ // "תבנית" של הודעה: מאיזו אפליקציה +
   const t = unBidi((n.title || '') + ' ' + (n.text || '')).replace(/[\d.,₪*•·#-]+/g, ' ').replace(/\s+/g, ' ').trim();
   return String(n.pkg || '').split('.').slice(-2).join('.') + '|' + t.split(' ').slice(0, 7).join(' ');
 }
+function numsIn(txt){ return [...unBidi(txt).matchAll(/\d[\d,]*(?:\.\d+)?/g)].map(m => ({v: parseNum(m[0]), i: m.index, s: m[0]})); }
+function anchorFor(txt, val){ // המילים שלפני המספר הנכון – "שילמת", "בסך" וכו'
+  const t = unBidi(txt), hit = numsIn(t).find(o => Math.abs(o.v - val) < 0.01); if (!hit) return '';
+  const before = t.slice(0, hit.i).replace(/[^\u0590-\u05FFA-Za-z ]+/g, ' ').trim().split(/\s+/).slice(-2).join(' ');
+  return before;
+}
+function learnedAmt(txt, anchor){
+  const t = unBidi(txt).replace(/\s+/g, ' '), i = t.replace(/[^\u0590-\u05FFA-Za-z ]+/g, ' ').replace(/\s+/g, ' ').indexOf(anchor); if (i < 0) return 0;
+  const words = anchor.split(' '), re = new RegExp(words.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[^\\d]{0,12}') + '[^\\d]{0,15}(\\d[\\d,]*(?:\\.\\d+)?)');
+  const m = t.match(re); return m ? parseNum(m[1]) : 0;
+}
 function nLearned(n){ return ((K.nlearn || {})[nSig(n)] || {}).v; }
 function nLearn(sig, v){ K.nlearn = K.nlearn || {}; K.nlearn[sig] = {v, mt: Date.now()}; }
 function suspectReasons(x, n){
@@ -2501,6 +2513,7 @@ window.kisNativeTick = function(){
     if (/יתרה\s*(מעודכנת|נוכחית)/.test(unBidi(all0))){ const b = bankBalParse(all0); if (b && applyBankBal(b)) balUp = b; continue; }
     if (/תנועות\s*אחרונות/.test(unBidi(all0))){ bankNew += addBankTxs(bankTxParse(all0)); continue; }
     const x = notifParse(n); if (!x){ nlogAdd(n); continue; }
+    { const lv = (K.nlearn || {})[nSig(n)]; if (lv && lv.anchor){ const la = learnedAmt(all0, lv.anchor); if (la) x.amt = x.amt > 0 ? la : -la; } } // תיקון סכום שהמשתמש לימד
     const src = x.card4 && c4map()[x.card4] || (/מקס|max/i.test(n.title + n.text) ? 'max' : /כאל|cal/i.test(n.title + n.text) ? 'cal' : 'card');
     // אותה קנייה שכבר נרשמה (למשל גם מהארנק וגם ב־SMS) – לא פעמיים
     if (K.tx.some(t => t.manual && t.inCard && (Math.abs(t.amt - x.amt) < 0.01 || (t.instOrig != null && Math.abs(t.instOrig - x.amt) < 0.01)) && t.d === x.d && (t.desc === x.desc || t.nid || t.sal)) || qDupOf(x)) continue;
@@ -2716,7 +2729,7 @@ function editTx(id){
   const same = gen ? 1 : K.tx.filter(x => mkey(x.desc) === mk).length;
   modal(`<div class="sb"><h3>${esc(t.desc)}</h3>
     <div class="kv"><span>תאריך</span><span>${fmtD(t.d)}${t.chg && t.chg !== t.d ? ` (חיוב ${fmtD(t.chg)})` : ''}</span></div>
-    <div class="kv"><span>סכום</span><span class="${t.amt > 0 ? 'pos' : 'neg'}">${money(t.amt, true)}${t.inst ? `<small style="display:block;font-weight:500;color:#6a7a8c">תשלום ${t.inst[0]} מתוך ${t.inst[1]}${t.instOrig != null ? ` · עסקה של ${money(-t.instOrig)}` : ''}</small>` : ''}</span></div>
+    <div class="kv"><span>סכום${t.nraw ? ' <button class="btn" id="etAmtFix" style="padding:2px 10px;min-height:0;font-size:13px">לא נכון? תיקון</button>' : ''}</span><span class="${t.amt > 0 ? 'pos' : 'neg'}">${money(t.amt, true)}${t.inst ? `<small style="display:block;font-weight:500;color:#6a7a8c">תשלום ${t.inst[0]} מתוך ${t.inst[1]}${t.instOrig != null ? ` · עסקה של ${money(-t.instOrig)}` : ''}</small>` : ''}</span></div>
     ${t.amt < 0 && !t.inst && !gen && (t.cat === 'subs' || (K.subRem || {})[mk]) ? `<div class="kv"><span>מנוי</span><span>${subRemSelect(mk, ((K.subRem || {})[mk] || {}).on ? K.subRem[mk].days : 0, 'etSub')}</span></div>` : ''}
     ${t.amt < 0 && t.src !== 'bank' && (!t.inst || t.instOrig != null) ? `<div class="kv"><span>תשלומים</span><span><select id="etInst" class="in" style="width:auto;padding:4px 10px;min-height:0">${Array.from({length: 36}, (_, i) => i + 1).map(n => `<option value="${n}" ${(t.inst ? t.inst[1] : 1) === n ? 'selected' : ''}>${n === 1 ? 'תשלום אחד' : n + ' תשלומים'}</option>`).join('')}</select></span></div>` : ''}
     <div class="kv"><span>מקור</span><span style="direction:rtl">${SRC_NAME[t.src]}${t.card4 ? ' · כרטיס ' + t.card4 : ''}</span></div>${t.od ? `<div class="kv"><span>תאריך הקנייה המקורי</span><span>${fmtD(t.od)}</span></div>` : ''}${t.chg ? `<div class="kv"><span>תאריך חיוב</span><span>${fmtD(t.chg)}</span></div>` : ''}${t.pend ? `<div class="kv"><span>מצב</span><span>אושרה, עוד לא נקלטה בחיוב</span></div>` : ''}
@@ -2733,6 +2746,12 @@ function editTx(id){
     ${same > 1 ? `<label style="display:flex;gap:8px;align-items:center;margin-top:12px;font-size:14.5px"><input type="checkbox" id="etAll" checked> להחיל על כל ${same} התנועות של "${esc(mk)}" ולזכור לפעם הבאה</label>` : (gen ? `<input type="checkbox" id="etAll" hidden><p style="margin:12px 0 0;font-size:13.5px;color:#6a7a8c">אין כאן שם של בית עסק, לכן השינוי חל רק על התנועה הזו.</p>` : `<label style="display:flex;gap:8px;align-items:center;margin-top:12px;font-size:14.5px"><input type="checkbox" id="etAll" checked> לזכור לפעם הבאה</label>`)}
     </div><div class="sf"><div class="btns"><button class="btn r" id="etDel">מחיקה</button><button class="btn" data-close>סגירה</button></div></div>`, ov => {
     const es = ov.querySelector('#etSub'); if (es) es.onchange = () => { subSetRem(mk, +es.value); toast(+es.value ? `נזכיר ${+es.value === 1 ? 'יום' : es.value + ' ימים'} לפני החיוב הבא` : 'בלי תזכורת'); };
+    const af = ov.querySelector('#etAmtFix'); if (af) af.onclick = () => {
+      const v = parseNum(prompt('מה הסכום הנכון? (המערכת תלמד לקרוא נכון הודעות כאלה)', Math.abs(t.amt)) || ''); if (!v) return;
+      t.amt = t.amt > 0 ? Math.abs(v) : -Math.abs(v); t.mt = Date.now();
+      const anc = anchorFor(String(t.nraw).split(' · ').slice(1).join(' · ') || t.nraw, Math.abs(v));
+      if (t.nsig){ K.nlearn = K.nlearn || {}; K.nlearn[t.nsig] = Object.assign({}, K.nlearn[t.nsig], {v: 'yes', anchor: anc || undefined, mt: Date.now()}); }
+      save(); closeModal(); renderAll(); editTx(t.id); toast(anc ? `תוקן – מעכשיו בהודעות כאלה הסכום נלקח אחרי "${anc}"` : 'הסכום תוקן'); };
     const ei = ov.querySelector('#etInst'); if (ei) ei.onchange = () => { setInst(t, ei.value); save(); closeModal(); renderAll(); editTx(t.id);
       toast(t.inst ? `נרשם: ${money(-t.amt)} החודש · עוד ${t.inst[1] - 1} תשלומים עד ${HEB_M[+shiftKey(ymOf(t.d), t.inst[1] - 1).slice(5) - 1]}` : 'נרשם כתשלום אחד'); };
     ov.querySelector('#etNewCat').onclick = () => { const all = ov.querySelector('#etAll').checked; ucatModal(t.amt > 0, id => { const now = Date.now();
