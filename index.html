@@ -121,6 +121,12 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 .catgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
 .catgrid button{border:1.5px solid #e3e9f0;background:#fff;border-radius:12px;padding:9px;display:flex;align-items:center;gap:8px;font-size:14px;text-align:right}
 .catgrid button.on{border-color:#1f4f7a;background:#eef5fc;font-weight:700}
+#botFab{position:fixed;left:14px;bottom:calc(96px + env(safe-area-inset-bottom));width:56px;height:56px;border-radius:50%;border:0;background:linear-gradient(135deg,#e0872e,#c9631a);box-shadow:0 6px 18px rgba(0,0,0,.28);z-index:40;display:flex;align-items:center;justify-content:center;cursor:pointer}
+#botTip{position:fixed;left:14px;right:14px;max-width:420px;bottom:calc(160px + env(safe-area-inset-bottom));background:#fff;border:1.5px solid #f0c27a;border-radius:16px 16px 16px 4px;padding:12px 14px;font-size:15px;line-height:1.55;box-shadow:0 8px 24px rgba(0,0,0,.2);z-index:40;display:none;cursor:pointer}
+#botTip.on{display:block}
+.bmsg{max-width:86%;padding:9px 12px;border-radius:14px;margin:6px 0;font-size:15.5px;line-height:1.55;white-space:pre-wrap;word-break:break-word}
+.bmsg.u{background:#1f4f7a;color:#fff;margin-inline-start:auto;border-bottom-left-radius:4px}
+.bmsg.b{background:#f1f5f9;border-bottom-right-radius:4px}
 #toast{position:fixed;bottom:calc(84px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%) translateY(20px);background:#1a2533;color:#fff;border-radius:14px;padding:11px 16px;font-size:15px;opacity:0;pointer-events:none;transition:.25s;z-index:60;max-width:90vw;text-align:center}
 #toast.on{opacity:1;transform:translateX(-50%)}
 #busy{position:fixed;inset:0;background:rgba(255,255,255,.85);z-index:70;display:none;align-items:center;justify-content:center;flex-direction:column;gap:14px;font-size:17px;color:#1f4f7a;text-align:center;padding:20px}
@@ -161,15 +167,18 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <input type="file" id="qImgIn" accept="image/*" multiple hidden>
 <input type="file" id="fileIn" accept=".xlsx,.xls,.csv,.pdf,.json,application/json,application/octet-stream,image/*,application/pdf,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" multiple hidden>
 <div id="toast"></div>
+<button id="botFab" aria-label="העוזר החכם"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M9 9.5h.01M15 9.5h.01M9.5 12.5c1.5 1.2 3.5 1.2 5 0"/></svg></button>
+<div id="botTip"></div>
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '9.5';
+const VERSION = '10.0';
 // הודעות מידע שאינן קנייה: יתרה פנויה במסגרת, ניצול מסגרת, חיוב עתידי, קוד אימות וכו'
 // אפליקציות שאינן תשלום (צ'אט, עוזר חכם, דפדפן...) – לא נרשמות כקנייה גם אם מופיע בהן סכום
 const NOT_PAY_APP = /googlequicksearchbox|gemini|bard|chatgpt|openai|anthropic|claude|copilot|perplexity|telegram|whatsapp|chrome|firefox|browser|youtube|facebook|instagram|twitter|discord|signal|thoughtcrime|messenger|outlook|notes|keep|docs|translate/i;
 const NOT_PURCHASE = /לא חויב|לא חויבת|לא אושרה|לא אושר|לא בוצעה|לא בוצע|לא קיבלו|לא התקבל|נדחת|נכשל|בוטלה|בוטל|declined|failed|בקשת תשלום|מבקש(?:ת)? ממך|ממתין לאישור|היתרה הפנויה|יתרה פנויה|נוצלה|ניצול (?:ה)?מסגרת|מסגרת הכרטיס|מסגרת האשראי|חיוב עתידי|סכום החיוב הקרוב|קוד (?:אימות|הזדהות)|סיסמה חד/;
 const WHATSNEW = [
+  'חדש: העוזר החכם! הכפתור הכתום הצף – שואלים אותו כל דבר על הכסף: כמה להפקיד, כמה מותר להוציא, איפה לצמצם. הוא גם זורק תובנה אישית בכל כניסה',
   'המערכת לומדת מטעויות: אם סכום שנקלט מהתראה לא נכון – לוחצים "לא נכון? תיקון", והודעות דומות ייקראו נכון מעכשיו',
   'אפשר להכניס את סכום החיוב הקרוב מאפליקציית מקס – והתחזית תחשב לפיו',
   'בדיקה חכמה: התראה שנראית לא רגילה (סכום חריג, נוסח מוזר) לא נכנסת לחשבון עד שתאשר – והמערכת לומדת מכל תשובה',
@@ -2496,6 +2505,127 @@ function pendBind(el){
   el.querySelectorAll('[data-pok]').forEach(b => b.onclick = () => { const p = K.pend.splice(+b.dataset.pok, 1)[0]; if (!p) return; K.tx.push(p.t); nLearn(p.sig, 'yes'); save(); renderAll(); toast('נרשם – הודעות כאלה ייכנסו מעכשיו בלי לשאול'); });
   el.querySelectorAll('[data-pno]').forEach(b => b.onclick = () => { const p = K.pend.splice(+b.dataset.pno, 1)[0]; if (!p) return; nLearn(p.sig, 'no'); save(); renderAll(); toast('לא נרשם – המערכת למדה להתעלם מהודעות כאלה'); });
 }
+// ===== העוזר החכם: מכיר את כל הנתונים והחישובים, עונה, מציע ומבצע פעולות (באישור) =====
+function botWho(){ try { return JSON.parse(localStorage.getItem('kis_bot') || 'null'); } catch(_) { return null; } }
+function bg(f, m){ const w = botWho(); return w && w.g === 'm' ? m : f; }
+function botNums(){
+  const P = spendPlan(), co = P.co, end = co ? Math.round(co.end) : null;
+  return {P, co, end, need: end != null && end < 0 ? -end : 0, free: end != null && end > 0 ? Math.min(end, Math.max(0, P.rem)) : 0};
+}
+function botContext(){
+  const key = nowKey(), {P, co, end, need, free} = botNums(), r = cycleRange(key);
+  const txs = K.tx.filter(t => txCycle(t) === key), cats = {};
+  for (const t of txs) if (t.amt < 0 && !NOSPEND.includes(t.cat)) cats[catOf(t).name] = Math.round((cats[catOf(t).name] || 0) - t.amt);
+  const prev = [1, 2, 3].map(n => shiftKey(key, -n)).filter(k => monthsWithData().includes(k)).map(k => { const m = monthStats(k); return {month: k, income: Math.round(m.inc), spend: Math.round(m.spend)}; });
+  return {
+    today: ymd(new Date()), cycle: {from: ymd(r.s), to: ymd(r.e), daysLeft: P.daysLeft},
+    bank: co ? {balance: co.bal, creditFrame: co.frame, balanceDate: co.balDate, incomeStillToCome: Math.round(co.incToCome), fixedStillToGoDown: Math.round(co.fixLeft), cardBillNext: Math.round(-co.cardsBill), cardBillFromMaxApp: !!co.ov, forecastRoomAtCycleEnd: end} : null,
+    answer: {needToDepositToAvoidOverdraftBeyondFrame: need, freeToSpendUntilCycleEnd: free, perDay: P.daysLeft ? Math.round(free / P.daysLeft) : 0},
+    monthly: {fixedIncome: Math.round(P.fx.inc), ofWhichCash: Math.round(P.fx.cashInc || 0), fixedExpensesInclLoans: Math.round(P.fx.out), leftForVariable: P.monthly, avgVariableSpendLast3: P.avgSp, variableSpentThisCycle: Math.round(P.spent)},
+    fixed: K.fixed.map(f => ({name: f.name, amount: +f.amount, type: f.type === 'in' ? 'income' : 'expense', day: f.day, cash: !!f.cash})),
+    loans: (K.loans || []).map(l => ({name: l.name || 'הלוואה', monthly: Math.round(myMonthly(l))})),
+    spendByCategoryThisCycle: cats, previousMonths: prev,
+    installmentsLeft: installments().slice(0, 15).map(x => ({what: x.t.desc, perMonth: Math.round(x.per), paymentsLeft: x.left})),
+    subscriptions: subList().slice(0, 12).map(x => ({name: x.name, amount: Math.round(x.amt), next: x.next})),
+    waitingApproval: (K.pend || []).length,
+    recentTransactions: K.tx.slice().sort((a, b) => a.d < b.d ? 1 : -1).slice(0, 45).map(t => ({d: t.d, desc: t.desc, amt: t.amt, cat: catOf(t).name, src: t.src, inst: t.inst ? t.inst.join('/') : undefined}))
+  };
+}
+function botTipText(){
+  const w = botWho(); if (!w || !K.tx.length) return '';
+  const {P, co, end, need, free} = botNums(), n = w.name, tips = [];
+  const top = Object.entries(botContext().spendByCategoryThisCycle).sort((a, b) => b[1] - a[1])[0];
+  if (need > 0){
+    tips.push(`${n} ${bg('יקירתי', 'יקירי')}, ${bg('שימי', 'שים')} לב: לפי המאזן חסרים ${money(need)} עד ה־${P.endLbl}. אם זה לא דחוף – האשראי נשאר היום בבית.`);
+    tips.push(`${bg('רוצה', 'רוצה')} לשמור על החשבון, ${n}? החודש צריך להפקיד ${money(need)} כדי לא לחרוג. קשה? ${bg('בואי', 'בוא')} נראה יחד במה אפשר לצמצם.`);
+    tips.push(`חבל, ${n} – יש לכם הכנסות יפות, ברוך השם. ${bg('בואי', 'בוא')} נעשה סדר בבלגן: חסרים ${money(need)} החודש, ואני יודע בדיוק איפה לחפש אותם.`);
+  } else if (free > 0){
+    tips.push(`בוקר טוב ${n}! אין חשש לגירעון כרגע: מותר להשתמש עוד ב־${money(free)} עד ה־${P.endLbl}, בערך ${money(Math.round(free / Math.max(1, P.daysLeft)))} ליום. לא חובה לנצל הכול.`);
+    tips.push(`${n}, המאזן ירוק. נשארו ${money(free)} עד ה־${P.endLbl}. מה שלא ${bg('תוציאי', 'תוציא')} – מקטין את המינוס. סתם רעיון.`);
+  } else if (co) tips.push(`${n}, החודש אנחנו בדיוק על הקו. כל קנייה לא הכרחית – מעבר למסגרת. ${bg('תחזיקי', 'תחזיק')} חזק עד ה־${P.endLbl}.`);
+  if (top && top[1] > 300) tips.push(`${bg('ידעת', 'ידעת')}, ${n}? הכי הרבה כסף הלך החודש על "${top[0]}" – ${money(top[1])}. ${bg('רוצה', 'רוצה')} שנבדוק אם אפשר לחסוך שם?`);
+  if (P.avgSp && P.monthly && P.avgSp > P.monthly) tips.push(`${n}, תובנה קטנה: בחודשים האחרונים יצאו בממוצע ${money(P.avgSp)} על קניות, כשיש רק ${money(P.monthly)}. הפער הזה הוא מה שמגדיל את המינוס. ${bg('בואי', 'בוא')} נסגור אותו לאט לאט.`);
+  tips.push(`טיפ של היום, ${n}: לפני קנייה לא מתוכננת – ${bg('חכי', 'חכה')} יום אחד. חצי מהקניות האלה פשוט נשכחות.`);
+  tips.push(`${n}, רשימת קניות מסודרת בסל חכם חוסכת בממוצע כמה מאות שקלים בחודש. הסופר בנוי כדי שנקנה מה שלא תכננו.`);
+  const d = new Date(), seed = d.getDate() + d.getHours();
+  return tips[need > 0 && seed % 3 ? seed % 3 : seed % tips.length];
+}
+function botTipShow(){
+  if (!botWho() || document.getElementById('ov')) return; const t = botTipText(); if (!t) return;
+  const el = $('#botTip'); el.textContent = t; el.classList.add('on'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('on'), 14000);
+  el.onclick = () => { el.classList.remove('on'); botOpen(t); };
+}
+function botHist(){ try { return JSON.parse(localStorage.getItem('kis_bot_h') || '[]'); } catch(_) { return []; } }
+function botSave(h){ try { localStorage.setItem('kis_bot_h', JSON.stringify(h.slice(-24))); } catch(_) {} }
+function botSetup(then){
+  modal(`<div class="sb"><h3>נעים מאוד, אני העוזר של כיס חכם</h3><p style="line-height:1.6;margin:0 0 10px">איך לקרוא לך? ככה אפנה אליך אישית בטלפון הזה.</p>
+    <input class="in" id="bwN" placeholder="השם שלך" maxlength="20">
+    <div class="catgrid" id="bwG" style="margin-top:10px"><button data-g="f" class="on">אני אישה</button><button data-g="m">אני גבר</button></div>
+    </div><div class="sf"><div class="btns"><button class="btn p" id="bwOk">יאללה</button></div></div>`, ov => {
+    let g = 'f'; ov.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { g = b.dataset.g; ov.querySelectorAll('[data-g]').forEach(x => x.classList.toggle('on', x === b)); });
+    ov.querySelector('#bwOk').onclick = () => { const n = ov.querySelector('#bwN').value.trim(); if (!n) return toast('כתבו שם'); localStorage.setItem('kis_bot', JSON.stringify({name: n, g})); closeModal(); then && setTimeout(then, 150); };
+  });
+}
+async function botAsk(q, hist){
+  const key = aiKey(), w = botWho();
+  if (!key){ const {P, need, free} = botNums();
+    return {reply: (need > 0 ? `${w.name}, לפי המאזן צריך להפקיד ${money(need)} עד ה־${P.endLbl} כדי לא לחרוג מהמסגרת.` : `${w.name}, אין חשש לגירעון כרגע: מותר להשתמש עוד ב־${money(free)} עד ה־${P.endLbl}.`) + '\n\nכדי שאוכל לענות על כל שאלה ולנהל שיחה – צריך להדביק בטלפון הזה את מפתח ה־Gemini (הגדרות ← מפתח Gemini).'}; }
+  const sys = `אתה העוזר החכם של "כיס חכם" – אפליקציה לניהול הכסף של משפחה. אתה מדבר עכשיו עם ${w.name} (${w.g === 'm' ? 'גבר – פנה בלשון זכר' : 'אישה – פני בלשון נקבה'}). פנה תמיד בשם, באופן אישי וחם.
+האופי שלך: הומוריסטי, קליל ומצחיק – אבל רציני לגמרי כשזה נוגע לכסף. עברית פשוטה ויומיומית, בלי מונחים מקצועיים (לא "להוזיל הוצאות" אלא "לצמצם", "לחסוך"). משפטים קצרים. בלי אימוג'ים. מעודד ולא שיפוטי ("יש לכם הכנסות יפות ברוך השם, בוא נעשה סדר").
+התפקיד: לשמור שהחשבון לא ייכנס לגירעון. לומר כמה צריך להפקיד, כמה מותר להוציא, איפה אפשר לצמצם (לפי הקטגוריות והתנועות האמיתיות), ולהציע תוכנית מעשית (למשל: כמה להפקיד כל חודש ובמה לצמצם).
+כללים: ענה אך ורק לפי הנתונים שב-DATA. אל תמציא מספרים. אם חסר מידע – אמור זאת. סכומים בשקלים שלמים עם ₪. תשובה קצרה (עד 6 שורות) אלא אם ביקשו פירוט.
+הסבר השדות: answer.needToDeposit... = כמה חסר עד סוף החודש התקציבי כדי לא לעבור את מסגרת הבנק (אחרי כל ההכנסות הצפויות, הקבועות וחיוב האשראי הקרוב). answer.freeToSpend... = כמה מותר עוד להוציא בלי לחרוג. bank.cardBillNext = חיוב כרטיס האשראי הקרוב. החודש התקציבי הוא מה-11 עד ה-10.
+פעולות שאתה יכול להציע (רק כשהמשתמש מבקש במפורש; המשתמש מאשר לפני ביצוע): 
+{"type":"add_tx","desc":"...","amount":123,"kind":"out"|"in","pay":"card"|"cash"|"bank","date":"YYYY-MM-DD"} – רישום הוצאה/הכנסה.
+{"type":"set_card_bill","amount":9109.95} – עדכון סכום החיוב הקרוב בכרטיס.
+{"type":"open","view":"home"|"tx"|"ins"|"set"} – פתיחת מסך.
+החזר JSON בלבד: {"reply":"הטקסט למשתמש","action":null או אובייקט פעולה}.
+DATA: ${JSON.stringify(botContext())}`;
+  const contents = hist.slice(-10).map(m => ({role: m.r === 'u' ? 'user' : 'model', parts: [{text: m.t}]})).concat([{role: 'user', parts: [{text: q}]}]);
+  let lastErr = '';
+  for (const model of [K.settings.aiModel || 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash']){
+    try {
+      const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 30000);
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {method: 'POST', signal: ac.signal, headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({systemInstruction: {parts: [{text: sys}]}, contents, generationConfig: {responseMimeType: 'application/json', temperature: 0.7}})});
+      clearTimeout(tm); const j = await r.json(); if (j.error){ lastErr = j.error.message || ''; continue; }
+      const txt = j.candidates[0].content.parts.map(p => p.text || '').join(''); let o; try { o = JSON.parse(txt); } catch(_) { o = {reply: txt}; }
+      if (o && o.reply) return o;
+    } catch(e){ lastErr = e.message || ''; }
+  }
+  return {reply: /quota|exceeded|rate/i.test(lastErr) ? 'נגמרה לי המכסה היומית של גוגל... אחזור מחר רענן. בינתיים המספרים בדף הבית מעודכנים.' : 'לא הצלחתי להתחבר כרגע. נסו שוב בעוד רגע.'};
+}
+function botActLabel(a){ return a.type === 'add_tx' ? `לרשום ${a.kind === 'in' ? 'הכנסה' : 'הוצאה'}: ${a.desc || ''} ${money(Math.abs(+a.amount || 0))}` : a.type === 'set_card_bill' ? `לעדכן חיוב אשראי קרוב: ${money(+a.amount || 0)}` : a.type === 'open' ? 'לפתוח את המסך' : ''; }
+function botDo(a){
+  if (a.type === 'add_tx'){ const amt = Math.abs(+a.amount || 0); if (!amt) return; const pay = ['cash', 'card', 'bank'].includes(a.pay) ? a.pay : 'card', v = a.kind === 'in' ? amt : -amt;
+    closeModal(); setTimeout(() => qReview([{desc: normDesc(a.desc || '') || (v > 0 ? 'הכנסה' : 'הוצאה'), amt: v, d: /^\d{4}-\d\d-\d\d$/.test(a.date || '') ? a.date : ymd(new Date()), pay, cat: categorize(a.desc || '', v, '', pay === 'bank' ? 'bank' : 'card'), raw: ''}]), 200); }
+  else if (a.type === 'set_card_bill'){ const v = Math.abs(+a.amount || 0); if (!v) return; const c4 = (K.tx.find(t => t.src === 'max' && t.card4) || {}).card4;
+    K.billOv = {amt: v, chg: nextBillDate(), d: ymd(new Date()), src: 'max', card4: c4, mt: Date.now()}; save(); renderAll(); toast('החיוב עודכן'); }
+  else if (a.type === 'open' && ['home', 'tx', 'ins', 'set'].includes(a.view)){ closeModal(); show(a.view); }
+}
+function botOpen(first){
+  if (!botWho()) return botSetup(() => botOpen(first));
+  const w = botWho(); let hist = botHist();
+  if (first && (!hist.length || hist[hist.length - 1].t !== first)){ hist.push({r: 'b', t: first}); botSave(hist); }
+  if (!hist.length){ hist.push({r: 'b', t: botTipText() || `שלום ${w.name}! אני כאן לכל שאלה על הכסף.`}); botSave(hist); }
+  const chips = [bg('כמה אני צריכה להפקיד החודש?', 'כמה אני צריך להפקיד החודש?'), 'כמה מותר לי להוציא?', 'איפה אפשר לצמצם?', 'מה המצב שלנו החודש?'];
+  modal(`<div class="sb" style="display:flex;flex-direction:column;min-height:60vh"><h3 style="display:flex;justify-content:space-between;align-items:center">העוזר שלך <button class="btn" id="bClr" style="padding:3px 10px;min-height:0;font-size:13px">שיחה חדשה</button></h3>
+    <div id="bLog" style="flex:1;overflow-y:auto;display:flex;flex-direction:column;padding-bottom:6px"></div>
+    <div id="bChips" style="display:flex;gap:6px;overflow-x:auto;padding:6px 0">${chips.map(c => `<button class="btn" data-chip style="white-space:nowrap;padding:6px 12px;min-height:0;font-size:14px">${c}</button>`).join('')}</div>
+    </div><div class="sf"><div style="display:flex;gap:8px"><input class="in" id="bIn" placeholder="${bg('שאלי', 'שאל')} אותי כל דבר..." style="flex:1"><button class="btn p" id="bGo" style="min-width:64px">שליחה</button></div></div>`, ov => {
+    const log = ov.querySelector('#bLog'), inp = ov.querySelector('#bIn');
+    const draw = () => { log.innerHTML = hist.map((m, i) => `<div class="bmsg ${m.r}">${esc(m.t)}${m.a && !m.done ? `<div style="margin-top:8px"><button class="btn p" data-act="${i}" style="padding:6px 12px;min-height:0;font-size:14px">${esc(botActLabel(m.a))}</button></div>` : ''}</div>`).join(''); log.scrollTop = 1e6;
+      log.querySelectorAll('[data-act]').forEach(b => b.onclick = () => { const m = hist[+b.dataset.act]; m.done = 1; botSave(hist); botDo(m.a); if (document.getElementById('bLog')) draw(); }); };
+    const send = async q => { q = (q || '').trim(); if (!q) return; inp.value = ''; const before = hist.slice(); hist.push({r: 'u', t: q}); draw();
+      const wait = document.createElement('div'); wait.className = 'bmsg b'; wait.textContent = 'חושב...'; log.appendChild(wait); log.scrollTop = 1e6;
+      const o = await botAsk(q, before); hist.push({r: 'b', t: String(o.reply || ''), a: o.action && o.action.type ? o.action : undefined}); botSave(hist); if (document.getElementById('bLog')) draw(); };
+    ov.querySelector('#bGo').onclick = () => send(inp.value); inp.onkeydown = e => { if (e.key === 'Enter') send(inp.value); };
+    ov.querySelectorAll('[data-chip]').forEach(b => b.onclick = () => send(b.textContent));
+    ov.querySelector('#bClr').onclick = () => { hist = [{r: 'b', t: botTipText() || `שלום ${w.name}!`}]; botSave(hist); draw(); };
+    draw();
+  });
+}
+document.addEventListener('click', e => { if (e.target.closest && e.target.closest('#botFab')){ $('#botTip').classList.remove('on'); botOpen(); } });
 window.kisNativeTick = function(){
   try { localStorage.setItem('kis_ntick', Date.now()); } catch(_) {}
   try { fixCardAsAmount(); } catch(_) {}
@@ -3198,6 +3328,8 @@ setSyncDot(K.sync && K.sync.code ? 'ok' : '');
 whatsNew();
 setTimeout(() => { try { fixCardAsAmount(); } catch(_) {} }, 1200);
 setTimeout(() => { if (!document.getElementById('ov')) { if (!subDueModal(subDue()) && !capCheck()) weeklyReport(); } }, 3500);
+setTimeout(() => { try { botTipShow(); } catch(_) {} }, 6000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => { try { botTipShow(); } catch(_) {} }, 1500); });
 if (K.sync && K.sync.code) setTimeout(syncNow, 1200);
 setTimeout(checkUpdate, 2500);
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'}).catch(() => {});
