@@ -164,7 +164,7 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '9.0';
+const VERSION = '9.1';
 // הודעות מידע שאינן קנייה: יתרה פנויה במסגרת, ניצול מסגרת, חיוב עתידי, קוד אימות וכו'
 // אפליקציות שאינן תשלום (צ'אט, עוזר חכם, דפדפן...) – לא נרשמות כקנייה גם אם מופיע בהן סכום
 const NOT_PAY_APP = /googlequicksearchbox|gemini|bard|chatgpt|openai|anthropic|claude|copilot|perplexity|telegram|whatsapp|chrome|firefox|browser|youtube|facebook|instagram|twitter|discord|signal|thoughtcrime|messenger|outlook|notes|keep|docs|translate/i;
@@ -1784,6 +1784,10 @@ function leftPicture(key){
   const loanLeft = Math.max(0, Math.max(defined, bankLoan) - loanPaid);
   return {nonLoanBank, nonLoanAll, loanLeft, all: nonLoanAll + loanLeft};
 }
+function estChg(t){ // מקס/כאל: קניות מה־2 בחודש עד ה־1 בחודש הבא יורדות ב־10 בחודש הבא
+  const d = new Date(t.d); if (isNaN(d)) return t.d; const m = d.getDate() >= 2 ? d.getMonth() + 1 : d.getMonth();
+  return ymd(new Date(d.getFullYear(), m, 10));
+}
 function cashOutlook(key){
   const accts = allAccts().filter(a => a.balance != null && a.balDate);
   if (!accts.length || key !== nowKey()) return null;
@@ -1796,11 +1800,14 @@ function cashOutlook(key){
     if (t.src === 'bank') continue; // תנועה ידנית מהבנק כבר עדכנה את היתרה כשנרשמה
     if (t.cat === 'internal') continue;
     if (t.manual && !t.inCard) continue; // מזומן – לא עובר בבנק ולא בכרטיס
-    const late = t.chg ? t.chg > balDate : debitIss.has(t.src) ? t.d >= back(balDate) : (t.pend || t.manual ? t.d >= back(balDate) || t.pend : t.d > balDate);
+    // קנייה באשראי שעוד לא חויבה: יורדת מהבנק רק ביום החיוב (10 בחודש). אם אין תאריך חיוב – מעריכים אותו,
+    // כדי שקניות מלפני עדכון היתרה האחרון לא "ייעלמו" מהתחזית
+    const chg = t.chg || estChg(t);
+    const late = debitIss.has(t.src) && !t.chg ? t.d >= back(balDate) : (chg > balDate || !!t.pend);
     if (!late) continue;
     cards += t.amt;
     // חיוב שידוע שיורד עד סוף החודש (למשל מקס ב־10) מול קניות שכבר נעשו ויירדו בחיוב שאחריו
-    if (t.chg && t.chg <= endS || debitIss.has(t.src)) cardsBill += t.amt; else cardsNext += t.amt;
+    if (chg <= endS || debitIss.has(t.src)) cardsBill += t.amt; else cardsNext += t.amt;
   }
   const txs = K.tx.filter(t => txCycle(t) === key && t.amt > 0);
   const gotIt = f => txs.some(t => fmatch(t.desc, f.match || mkey(f.name).split(' ')[0]));
