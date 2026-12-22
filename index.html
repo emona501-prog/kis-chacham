@@ -164,12 +164,13 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '9.1';
+const VERSION = '9.2';
 // הודעות מידע שאינן קנייה: יתרה פנויה במסגרת, ניצול מסגרת, חיוב עתידי, קוד אימות וכו'
 // אפליקציות שאינן תשלום (צ'אט, עוזר חכם, דפדפן...) – לא נרשמות כקנייה גם אם מופיע בהן סכום
 const NOT_PAY_APP = /googlequicksearchbox|gemini|bard|chatgpt|openai|anthropic|claude|copilot|perplexity|telegram|whatsapp|chrome|firefox|browser|youtube|facebook|instagram|twitter|discord|signal|thoughtcrime|messenger|outlook|notes|keep|docs|translate/i;
 const NOT_PURCHASE = /לא חויב|לא חויבת|לא אושרה|לא אושר|לא בוצעה|לא בוצע|לא קיבלו|לא התקבל|נדחת|נכשל|בוטלה|בוטל|declined|failed|בקשת תשלום|מבקש(?:ת)? ממך|ממתין לאישור|היתרה הפנויה|יתרה פנויה|נוצלה|ניצול (?:ה)?מסגרת|מסגרת הכרטיס|מסגרת האשראי|חיוב עתידי|סכום החיוב הקרוב|קוד (?:אימות|הזדהות)|סיסמה חד/;
 const WHATSNEW = [
+  'אפשר להכניס את סכום החיוב הקרוב מאפליקציית מקס – והתחזית תחשב לפיו',
   'בדיקה חכמה: התראה שנראית לא רגילה (סכום חריג, נוסח מוזר) לא נכנסת לחשבון עד שתאשר – והמערכת לומדת מכל תשובה',
   'הודעת "יתרה מעודכנת" מהבנק מעדכנת לבד את היתרה (באפליקציית האנדרואיד, או בהדבקה בכתיבה מהירה)',
   'תזכורת למנויים: בוחרים כמה ימים לפני החיוב הבא תקפוץ הודעה, כדי להחליט אם להמשיך או לבטל (בתוך התנועה או בתובנות)',
@@ -1182,8 +1183,24 @@ function acctsHomeHtml(){
   return `<div class="card"><h3>${list.length > 1 ? 'החשבונות בבנק' : 'מצב החשבון בבנק'} ${list.length === 1 ? `<span class="r">נכון ל־${fmtD(list[0].balDate)}</span>` : ''}</h3>
     ${list.map(row).join(list.length > 1 ? '<div style="border-top:1px solid #eef2f6;margin-top:6px"></div>' : '')}
     ${list.length > 1 ? `<div class="kv" style="border-top:2px solid #e3e9f0;margin-top:8px;padding-top:10px"><span><b>סה"כ בכל החשבונות</b></span><span class="${tot < 0 ? 'neg' : 'pos'}">${money(tot)}</span></div>${totF ? `<div class="kv"><span>סה"כ מרחק מהמסגרות</span><span>${money(tot + totF)}</span></div>` : ''}` : ''}
+    ${(() => { const o = cashOutlook(nowKey()); if (!o) return ''; const nx = nextBillDate();
+      return `<div class="kv" style="border-top:1px solid #eef2f6;margin-top:6px;padding-top:8px"><span>חיוב אשראי צפוי ב־${fmtD(nx)}<small style="display:block;color:#6a7a8c;font-weight:400">${o.ov ? 'לפי אפליקציית מקס' + (o.ov.d < ymd(new Date()) ? ' + קניות מאז' : '') : 'לפי החישוב'}</small></span><span class="neg">${money(o.cardsBill)}</span></div>
+      <button class="btn" id="billOvBtn" style="width:100%;margin-top:6px;padding:9px">${o.ov ? 'עדכון' : 'הכנסת'} סכום החיוב מאפליקציית מקס</button>`; })()}
     <button class="btn" id="quHome" style="width:100%;margin-top:10px;padding:10px">עדכון מהיר מצילום מסך</button>
   </div>`;
+}
+function nextBillDate(){ const d = new Date(); return ymd(d.getDate() < 10 ? new Date(d.getFullYear(), d.getMonth(), 10) : new Date(d.getFullYear(), d.getMonth() + 1, 10)); }
+function billOvModal(){
+  const cur = K.billOv && K.billOv.chg === nextBillDate() ? K.billOv.amt : '';
+  modal(`<div class="sb"><h3>סכום החיוב הקרוב בכרטיס</h3>
+    <p style="margin:0 0 10px;line-height:1.6">באפליקציית מקס: "החיובים שלי" ← החודש הבא ← <b>"יתרה לחיוב"</b>. מעתיקים לכאן את הסכום – והתחזית תחשב לפיו (כולל תשלומים מעסקאות קודמות וקניות שלא נקלטו). קניות שיהיו מעכשיו יתווספו לבד.</p>
+    <label class="f">יתרה לחיוב ב־${fmtD(nextBillDate())}</label><input class="in" id="boAmt" inputmode="decimal" value="${cur}" placeholder="למשל 9,109.95">
+    </div><div class="sf"><div class="btns"><button class="btn p" id="boOk">שמירה</button>${cur ? '<button class="btn r" id="boDel">לחזור לחישוב</button>' : ''}<button class="btn" data-close>ביטול</button></div></div>`, ov => {
+    ov.querySelector('#boOk').onclick = () => { const v = parseNum(ov.querySelector('#boAmt').value); if (!v || v < 0) return toast('כתוב סכום');
+      const c4 = (K.tx.find(t => t.src === 'max' && t.card4) || {}).card4;
+      K.billOv = {amt: Math.abs(v), chg: nextBillDate(), d: ymd(new Date()), src: 'max', card4: c4, mt: Date.now()}; save(); closeModal(); renderAll(); toast('התחזית עודכנה לפי החיוב במקס'); };
+    const dl = ov.querySelector('#boDel'); if (dl) dl.onclick = () => { delete K.billOv; save(); closeModal(); renderAll(); };
+  });
 }
 
 /* ---------- שדה סכום עם מינוס/פלוס (במקלדת המספרים אין מינוס) ---------- */
@@ -1795,7 +1812,10 @@ function cashOutlook(key){
   const bal = accts.reduce((s, a) => s + a.balance, 0), frame = accts.reduce((s, a) => s + (+a.frame || 0), 0);
   const debitIss = new Set(K.tx.filter(t => t.src === 'bank' && /דביט|מיידי/.test(t.desc)).map(t => cardIssuer(t.desc)).filter(Boolean));
   const back = d => ymd(new Date(new Date(d) - 864e5));
-  let cards = 0, manualBank = 0, cardsBill = 0, cardsNext = 0; const endS = ymd(cycleRange(key).e);
+  let cards = 0, manualBank = 0, cardsBill = 0, cardsNext = 0, ovPart = 0; const endS = ymd(cycleRange(key).e);
+  // סכום החיוב שהמשתמש העתיק מאפליקציית מקס – מדויק יותר מהחישוב (כולל תשלומים מעסקאות קודמות וקניות שלא נקלטו)
+  const ov = K.billOv && K.billOv.amt > 0 && K.billOv.chg > balDate && K.billOv.chg <= endS ? K.billOv : null;
+  const isOv = t => ov && (t.src === ov.src || (ov.card4 && t.card4 === ov.card4));
   for (const t of K.tx){
     if (t.src === 'bank') continue; // תנועה ידנית מהבנק כבר עדכנה את היתרה כשנרשמה
     if (t.cat === 'internal') continue;
@@ -1808,7 +1828,9 @@ function cashOutlook(key){
     cards += t.amt;
     // חיוב שידוע שיורד עד סוף החודש (למשל מקס ב־10) מול קניות שכבר נעשו ויירדו בחיוב שאחריו
     if (chg <= endS || debitIss.has(t.src)) cardsBill += t.amt; else cardsNext += t.amt;
+    if (ov && chg === ov.chg && isOv(t) && t.d <= ov.d) ovPart += t.amt;
   }
+  let ovAdj = 0; if (ov){ ovAdj = -ov.amt - ovPart; cards += ovAdj; cardsBill += ovAdj; }
   const txs = K.tx.filter(t => txCycle(t) === key && t.amt > 0);
   const gotIt = f => txs.some(t => fmatch(t.desc, f.match || mkey(f.name).split(' ')[0]));
   const incList = K.fixed.filter(f => f.type === 'in' && !f.cash && !gotIt(f));
@@ -1823,7 +1845,7 @@ function cashOutlook(key){
   const lp = leftPicture(key), nonLoan = lp.nonLoanBank, loanLeft = lp.loanLeft;
   const fixLeft = nonLoan + loanLeft;
   const end = bal + frame + manualBank + cards + incToCome - fixLeft;
-  return {bal, frame, balDate, cards, cardsBill, cardsNext, manualBank, incToCome, incList, extraInc, fixLeft, nonLoan, loanLeft, now: bal + frame + manualBank + cards, end};
+  return {bal, frame, balDate, cards, cardsBill, cardsNext, ov, ovAdj, ovPart, manualBank, incToCome, incList, extraInc, fixLeft, nonLoan, loanLeft, now: bal + frame + manualBank + cards, end};
 }
 // ממוצע ההכנסות שנכנסו בפועל ב־3 החודשים המלאים האחרונים (בלי העברות/ביט חד־פעמיים)
 function incHistory(key){
@@ -2090,6 +2112,7 @@ function bindHome(el){
   const rb = el.querySelector('#recBox'); if (rb) rb.addEventListener('toggle', () => { try { localStorage.setItem('kis_recOpen', rb.open ? '1' : '0'); } catch(_) {} const c = rb.querySelector('.recChev'); if (c) c.style.transform = rb.open ? 'rotate(180deg)' : ''; });
   const hs = el.querySelector('#hSearch'); if (hs){ const go = () => { const v = hs.value.trim(); if (!v) return; txFilter = {cat: '', key: 'all', q: v, src: ''}; show('tx'); }; hs.onkeydown = e => { if (e.key === 'Enter'){ e.preventDefault(); go(); } }; hs.onchange = go; }
   const qh = el.querySelector('#quHome'); if (qh) qh.onclick = quickUpdate;
+  const bo = el.querySelector('#billOvBtn'); if (bo) bo.onclick = billOvModal;
   const p = el.querySelector('#mPrev'), n = el.querySelector('#mNext');
   if (p) p.onclick = () => { curKey = shiftKey(curKey, -1); renderHome(); };
   if (n) n.onclick = () => { if (curKey < nowKey()){ curKey = shiftKey(curKey, 1); renderHome(); } };
