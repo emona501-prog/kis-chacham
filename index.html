@@ -164,7 +164,7 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '9.3';
+const VERSION = '9.4';
 // הודעות מידע שאינן קנייה: יתרה פנויה במסגרת, ניצול מסגרת, חיוב עתידי, קוד אימות וכו'
 // אפליקציות שאינן תשלום (צ'אט, עוזר חכם, דפדפן...) – לא נרשמות כקנייה גם אם מופיע בהן סכום
 const NOT_PAY_APP = /googlequicksearchbox|gemini|bard|chatgpt|openai|anthropic|claude|copilot|perplexity|telegram|whatsapp|chrome|firefox|browser|youtube|facebook|instagram|twitter|discord|signal|thoughtcrime|messenger|outlook|notes|keep|docs|translate/i;
@@ -2352,8 +2352,20 @@ async function qParseAI(text, parts){
 // התראה מהארנק (Google Wallet / Samsung) או מאפליקציית הכרטיס – מגיעה מאפליקציית האנדרואיד
 // סימני כיוון נסתרים (RLM/LRM וכו') שאנדרואיד מכניס סביב סכומים ו־₪ – מפריעים לזיהוי
 const unBidi = s => String(s || '').replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF\u00AD]/g, '').replace(/\u00A0/g, ' ');
+// קבלה של PayPal: "שילמת ‏233.01 ₪ ILS ל-AISG E-COMMERCE" – הסכום הוא מה שאחרי "שילמת", לא מספרי העסקה
+function paypalParse(all){
+  const t = unBidi(all).replace(/\s+/g, ' ');
+  if (!/paypal|פייפאל/i.test(t) || !/שילמת|ששלחת|You sent|You paid|sent a payment/i.test(t)) return null;
+  const m = t.match(/(?:שילמת|You (?:sent|paid))\s*(?:ILS|₪|NIS)?\s*₪?\s*([\d,]+\.\d{2})/i) || t.match(/([\d,]+\.\d{2})\s*(?:₪|ILS|NIS)/);
+  if (!m) return null; const amt = parseNum(m[1]); if (!amt) return null;
+  let desc = (t.match(/(?:התשלום אל|תשלום ל|ל-|to)\s*([A-Za-z\u0590-\u05FF][^.…,\n]{2,40}?)(?:\.\.\.|…|,|\s+אבי|\s+צפייה|$)/) || [])[1] || 'PayPal';
+  desc = desc.replace(/\s*PRIV$/i, '').trim();
+  if (/AISG|alipay|aliexpress/i.test(t)) desc = 'AliExpress (PayPal)';
+  return {desc, amt: -amt, d: ymd(new Date()), pay: 'card', card4: '', cat: categorize(desc, -amt)};
+}
 function notifParse(n){
   const title = unBidi(n.title).trim(), text = unBidi(n.text).trim(), all = title + ' ' + text;
+  const pp = paypalParse(all); if (pp){ pp.d = n.time ? ymd(new Date(n.time)) : pp.d; return pp; }
   if (NOT_PURCHASE.test(all) || NOT_PAY_APP.test(n.pkg || '')) return null;
   // Google Pay מציג לפעמים את ההתראה דרך "שירותי Google Play" (com.google.android.gms) ולא מהארנק עצמו
   const wallet = /wallet|spay|google\.android\.gms|paisa|walletnfc/i.test(n.pkg || '');
@@ -2393,6 +2405,7 @@ function nlogShow(){
 function notifApp(pkg){ pkg = String(pkg || ''); return /walletnfcrel|google\.android\.gms|wallet/i.test(pkg) ? 'Google Wallet' : /spay/i.test(pkg) ? 'Samsung Pay' : /max|leumicard/i.test(pkg) ? 'אפליקציית מקס' : /cal|icc/i.test(pkg) ? 'אפליקציית כאל' : /messag|sms|mms/i.test(pkg) ? 'הודעות SMS' : /whatsapp/i.test(pkg) ? 'וואטסאפ' : /bit|poalim/i.test(pkg) ? 'ביט / פועלים' : /mizrahi|tefahot/i.test(pkg) ? 'מזרחי טפחות' : pkg || 'אפליקציה'; }
 // תיקון: תנועות שנרשמו מהתראה עם מספר הכרטיס בתור סכום
 function fixCardAsAmount(){
+  for (const t of K.tx){ if (!t.nraw || !/paypal/i.test(t.nraw)) continue; const r = paypalParse(t.nraw); if (r && Math.abs(r.amt - t.amt) > 0.01 && !t.fixedPP){ t.amt = r.amt; t.desc = r.desc; t.cat = r.cat; t.fixedPP = 1; t.mt = Date.now(); try { save(); } catch(_) {} } }
   let ch = 0;
   for (const t of K.tx.slice()){
     if (!t.nid || !t.nraw || !t.card4 || Math.abs(t.amt) !== +t.card4) continue;
@@ -2484,7 +2497,7 @@ window.kisNativeTick = function(){
   for (const n of list){
     done.push(n.id); if (seen.has(n.id)) continue;
     const all0 = (n.title || '') + ' ' + (n.text || '');
-    if (NOT_PURCHASE.test(unBidi(all0)) || NOT_PAY_APP.test(n.pkg || '') || nLearned(n) === 'no') continue; // הודעת מידע (יתרה פנויה במסגרת וכו') – לא קנייה
+    if ((NOT_PURCHASE.test(unBidi(all0)) && !paypalParse(all0)) || NOT_PAY_APP.test(n.pkg || '') || nLearned(n) === 'no') continue; // הודעת מידע (יתרה פנויה במסגרת וכו') – לא קנייה
     if (/יתרה\s*(מעודכנת|נוכחית)/.test(unBidi(all0))){ const b = bankBalParse(all0); if (b && applyBankBal(b)) balUp = b; continue; }
     if (/תנועות\s*אחרונות/.test(unBidi(all0))){ bankNew += addBankTxs(bankTxParse(all0)); continue; }
     const x = notifParse(n); if (!x){ nlogAdd(n); continue; }
