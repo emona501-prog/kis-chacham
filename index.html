@@ -172,12 +172,13 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '10.1';
+const VERSION = '10.2';
 // הודעות מידע שאינן קנייה: יתרה פנויה במסגרת, ניצול מסגרת, חיוב עתידי, קוד אימות וכו'
 // אפליקציות שאינן תשלום (צ'אט, עוזר חכם, דפדפן...) – לא נרשמות כקנייה גם אם מופיע בהן סכום
 const NOT_PAY_APP = /googlequicksearchbox|gemini|bard|chatgpt|openai|anthropic|claude|copilot|perplexity|telegram|whatsapp|chrome|firefox|browser|youtube|facebook|instagram|twitter|discord|signal|thoughtcrime|messenger|outlook|notes|keep|docs|translate/i;
 const NOT_PURCHASE = /לא חויב|לא חויבת|לא אושרה|לא אושר|לא בוצעה|לא בוצע|לא קיבלו|לא התקבל|נדחת|נכשל|בוטלה|בוטל|declined|failed|בקשת תשלום|מבקש(?:ת)? ממך|ממתין לאישור|היתרה הפנויה|יתרה פנויה|נוצלה|ניצול (?:ה)?מסגרת|מסגרת הכרטיס|מסגרת האשראי|חיוב עתידי|סכום החיוב הקרוב|קוד (?:אימות|הזדהות)|סיסמה חד/;
 const WHATSNEW = [
+  'כשהיתרה בבנק קופצת בסכום שמתאים להכנסה קבועה שעוד לא נרשמה – המערכת שואלת אם זו היא, ורושמת בלחיצה אחת',
   'העוזר החכם ממשיך לענות גם בלי אינטרנט או כשנגמרת המכסה של גוגל – מתוך הנתונים שבטלפון',
   'חדש: העוזר החכם! הכפתור הכתום הצף – שואלים אותו כל דבר על הכסף: כמה להפקיד, כמה מותר להוציא, איפה לצמצם. הוא גם זורק תובנה אישית בכל כניסה',
   'המערכת לומדת מטעויות: אם סכום שנקלט מהתראה לא נכון – לוחצים "לא נכון? תיקון", והודעות דומות ייקראו נכון מעכשיו',
@@ -2053,7 +2054,7 @@ function renderHome(){
   const endLbl = (() => { const e = b.r.e; return `${e.getDate()}/${e.getMonth() + 1}`; })();
   el.innerHTML = `
     <div class="mnav"><button id="mPrev">${ICON.prev}</button><b>${b.r.label}</b><button id="mNext"${curKey >= nowKey() ? ' disabled style="opacity:.35"' : ''}>${ICON.next}</button></div>
-    ${searchBox()}${b.isNow ? quickBox() : ''}${b.isNow ? pendHtml() : ''}${b.isNow ? recentBox() : ''}
+    ${searchBox()}${b.isNow ? quickBox() : ''}${b.isNow ? incAskHtml() + pendHtml() : ''}${b.isNow ? recentBox() : ''}
     <div class="hero">
       <div class="lbl">${b.isNow ? (L >= 0 ? `מותר לבזבז עד ${endLbl}` : bankLimits ? `חסר כדי לסיים את החודש (${endLbl}) בלי חריגה` : 'חריגה מהתקציב החודש') : (b.left >= 0 ? 'נשאר בסוף החודש' : 'גירעון בחודש הזה')}</div>
       <div class="big${L < 0 ? ' neg' : ''}">${b.isNow && L < 0 && bankLimits ? money(-L) : money(L)}</div>
@@ -2131,7 +2132,7 @@ function bindHome(el){
   el.querySelectorAll('[data-acct]').forEach(r => r.onclick = () => editAcct(r.dataset.acct));
   el.querySelectorAll('[data-cat]').forEach(r => r.onclick = () => { txFilter = {cat: r.dataset.cat, key: curKey, q: ''}; show('tx'); });
   el.querySelectorAll('[data-stat]').forEach(d => d.onclick = () => statDetail(d.dataset.stat, curKey));
-  pendBind(el);
+  pendBind(el); incAskBind(el);
   const sdc = el.querySelector('#subDueCard'); if (sdc) sdc.onclick = () => subDueModal(subDue());
   el.querySelectorAll('[data-al]').forEach(d => d.onclick = () => { const a = d.dataset.al;
     if (a === 'bank'){ const h = el.querySelector('#heroCalc'); if (h) h.click(); }
@@ -2279,7 +2280,7 @@ function replaceManual(fresh){
   const man = K.tx.filter(t => t.manual && (t.inBank || t.inCard)); if (!man.length) return 0;
   let n = 0;
   for (const f of fresh){
-    const i = man.findIndex(m => ((f.src === 'bank') ? m.inBank && (m.acct || 'main') === (f.acct || 'main') : m.inCard) && Math.abs(m.amt - f.amt) < 0.01 && Math.abs(new Date(m.d) - new Date(f.d)) <= 4 * 864e5);
+    const i = man.findIndex(m => ((f.src === 'bank') ? m.inBank && (m.acct || 'main') === (f.acct || 'main') : m.inCard) && ((Math.abs(m.amt - f.amt) < 0.01 && Math.abs(new Date(m.d) - new Date(f.d)) <= 4 * 864e5) || (f.src === 'bank' && balIncSame(m, f))));
     if (i >= 0){ const m = man.splice(i, 1)[0]; K.tx = K.tx.filter(t => t !== m); K.tomb[m.id] = Date.now(); if (m.cat !== 'incother' && m.cat !== 'other') f.cat = m.cat; n++; } }
   return n;
 }
@@ -2438,7 +2439,8 @@ function bankBalParse(text){
   let v = parseNum(m[1].replace(/\s/g, '')); if (v == null) return null; if (m[2] && v > 0) v = -v;
   const dm = t.match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/); let d = ymd(new Date());
   if (dm){ const y = +dm[3] < 100 ? 2000 + +dm[3] : +dm[3]; d = y + '-' + pad(+dm[2]) + '-' + pad(+dm[1]); }
-  return {bal: v, d, acct: (t.match(/(\d{3})#+(\d{2,4})/) || [])[0] || ''};
+  const bk = t.match(/בספרים\s*(?:ל-?\s*)?(?:\d{1,2}\/\d{1,2}\/\d{2,4})?\s*:?\s*(-?\s*[\d,]+(?:\.\d+)?)/);
+  return {bal: v, d, books: bk ? parseNum(bk[1].replace(/\s/g, '')) : null, acct: (t.match(/(\d{3})#+(\d{2,4})/) || [])[0] || ''};
 }
 // "תנועות אחרונות": 10/12 : -9.00, 15/12 : 4,065.00 → תנועות בנק שעוד לא רשומות (ייבוא דף בנק יחליף אותן אחר כך)
 function bankTxParse(text){
@@ -2453,6 +2455,7 @@ function addBankTxs(list){
     const d0 = new Date(x.d).getTime();
     const has = K.tx.some(t => (t.amt > 0) === (x.amt > 0) && (Math.abs(t.amt - x.amt) < 0.01 || (t.instOrig != null && Math.abs(t.instOrig - x.amt) < 0.01)) && Math.abs(new Date(t.od || t.d).getTime() - d0) <= 864e5 * 3);
     if (has) continue;
+    const bi = K.tx.find(t => balIncSame(t, x)); if (bi){ bi.amt = x.amt; bi.d = x.d; delete bi.balInc; bi.mt = now; continue; }
     K.tx.push({id: 'm' + uid(), d: x.d, desc: 'תנועה בבנק', amt: x.amt, src: 'bank', manual: true, inBank: true, inCard: false, cat: x.amt > 0 ? 'incother' : 'other', note: 'נרשם מהודעת "תנועות אחרונות" של הבנק – אפשר לשנות קטגוריה. ייבוא דף בנק יחליף אותה בשורה המלאה.', mt: now}); n++;
   }
   return n;
@@ -2460,8 +2463,43 @@ function addBankTxs(list){
 function applyBankBal(b){
   if (!b || !K.acct) return false;
   if (K.acct.balDate && K.acct.balDate > b.d) return false; // יש כבר יתרה חדשה יותר
+  incAskFrom(b, K.acct.balance);
   K.acct.balance = b.bal; K.acct.balDate = b.d; K.acct.mt = Date.now(); return true;
 }
+// הודעת היתרה לא אומרת מאיפה נכנס הכסף. אם היתרה קפצה בסכום שמתאים להכנסה קבועה שעוד לא נרשמה – שואלים, אחרת היא תיספר פעמיים (גם ביתרה וגם כ"עוד תיכנס")
+function incMissing(key){
+  const txs = K.tx.filter(t => txCycle(t) === key && t.amt > 0);
+  return K.fixed.filter(f => f.type === 'in' && !f.cash && +f.amount > 0 && !txs.some(t => fmatch(t.desc, f.match || mkey(f.name).split(' ')[0]) || (t.src === 'bank' && Math.abs(t.amt - f.amount) <= 0.02 * f.amount)));
+}
+function incAskFrom(b, prev){
+  const key = nowKey(); if (txCycle({d: b.d}) !== key) return;
+  // שני סימנים: ההפרש בין "מעודכנת" ל"בספרים", והעלייה מאז היתרה הקודמת
+  const ups = [b.books != null ? b.bal - b.books : 0, prev != null ? b.bal - prev : 0].filter(x => x >= 500);
+  let best = null;
+  for (const f of incMissing(key)) for (const x of ups){
+    const off = Math.abs(x - f.amount) / f.amount; if (off > 0.15) continue;
+    if ((K.incNo || []).some(n => n.f === f.id && n.key === key && Math.abs(n.x - x) < 1)) continue;
+    if (!best || off < best.off) best = {f: f.id, x: Math.round(x * 100) / 100, d: b.d, key, off};
+  }
+  if (best) K.incAsk = best;
+}
+function incAskNow(){ const a = K.incAsk; return a && a.key === nowKey() ? incMissing(a.key).find(f => f.id === a.f) : null; }
+function incAskHtml(){
+  const f = incAskNow(); if (!f) return ''; const a = K.incAsk;
+  return `<div class="card" id="incAskCard" style="border:1.5px solid #f0c27a;background:#fffaf0"><h3>נכנס כסף לבנק – זה ${esc(f.name)}?</h3>
+    <small style="display:block;color:#8a6d2b;margin:-4px 0 10px;line-height:1.55">היתרה עלתה בכ־${money(a.x)}, קרוב ל${esc(f.name)} (${money(+f.amount)}) שעוד לא נרשם החודש. אם זה הוא ולא נסמן – הוא ייספר פעמיים, וייראה שיש יותר כסף ממה שיש.</small>
+    <div class="btns"><button class="btn p" id="incYes">כן, זה הוא</button><button class="btn" id="incNo">לא, כסף אחר</button></div></div>`;
+}
+function incAskBind(el){
+  const y = el.querySelector('#incYes'), n = el.querySelector('#incNo'); if (!y) return;
+  y.onclick = () => { const f = incAskNow(), a = K.incAsk; if (!f) return; K.incAsk = null;
+    const mk = f.match || mkey(f.name).split(' ')[0];
+    K.tx.push({id: 'm' + uid(), d: a.d, desc: fmatch(f.name, mk) ? f.name : f.name + ' ' + mk, amt: +f.amount, src: 'bank', manual: true, inBank: true, inCard: false, balInc: true, cat: categorize(f.name, +f.amount, '', 'bank'), note: 'נרשם לפי העלייה ביתרה בבנק, באישור שלך. ייבוא דף בנק יחליף אותה בשורה המלאה.', imp: '', mt: Date.now()});
+    save(); renderAll(); toast(f.name + ' נרשם – התחזית עודכנה'); };
+  n.onclick = () => { const a = K.incAsk; K.incAsk = null; K.incNo = (K.incNo || []).slice(-20).concat({f: a.f, x: a.x, key: a.key}); save(); renderAll(); toast('בסדר, ממשיכים לחכות להכנסה הקבועה'); };
+}
+// הכנסה שנרשמה לפי היתרה (הסכום משוער) מול התנועה האמיתית מהבנק
+function balIncSame(t, x){ return !!t.balInc && x.amt > 0 && Math.abs(t.amt - x.amt) <= 0.15 * t.amt && Math.abs(new Date(t.d) - new Date(x.d)) <= 5 * 864e5; }
 // ===== בדיקת חשד: רק התראה שנראית לא רגילה נשאלת; התראה תקינה נרשמת בשקט. המערכת זוכרת כל תשובה =====
 function nSig(n){ // "תבנית" של הודעה: מאיזו אפליקציה + הנוסח בלי מספרים
   const t = unBidi((n.title || '') + ' ' + (n.text || '')).replace(/[\d.,₪*•·#-]+/g, ' ').replace(/\s+/g, ' ').trim();
