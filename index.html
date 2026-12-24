@@ -171,12 +171,13 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '10.4';
+const VERSION = '10.5';
 // הודעות מידע שאינן קנייה: יתרה פנויה במסגרת, ניצול מסגרת, חיוב עתידי, קוד אימות וכו'
 // אפליקציות שאינן תשלום (צ'אט, עוזר חכם, דפדפן...) – לא נרשמות כקנייה גם אם מופיע בהן סכום
 const NOT_PAY_APP = /googlequicksearchbox|gemini|bard|chatgpt|openai|anthropic|claude|copilot|perplexity|telegram|whatsapp|chrome|firefox|browser|youtube|facebook|instagram|twitter|discord|signal|thoughtcrime|messenger|outlook|notes|keep|docs|translate/i;
 const NOT_PURCHASE = /לא חויב|לא חויבת|לא אושרה|לא אושר|לא בוצעה|לא בוצע|לא קיבלו|לא התקבל|נדחת|נכשל|בוטלה|בוטל|declined|failed|בקשת תשלום|מבקש(?:ת)? ממך|ממתין לאישור|היתרה הפנויה|יתרה פנויה|נוצלה|ניצול (?:ה)?מסגרת|מסגרת הכרטיס|מסגרת האשראי|חיוב עתידי|סכום החיוב הקרוב|קוד (?:אימות|הזדהות)|סיסמה חד/;
 const WHATSNEW = [
+  'שיפורים ותיקוני באגים בחישוב התקציב',
   'מספר הגרסה וכפתור "בדיקת עדכון" נמצאים עכשיו בראש דף ההגדרות',
   'לכל הוצאה קבועה אפשר לבחור איך היא יורדת – מהבנק או בכרטיס האשראי – והתחזית מחשבת לפי זה',
   'העוזר החכם יודע גם לשנות, להוסיף ולהסיר הוצאות והכנסות קבועות – הכול באישור שלך',
@@ -1765,7 +1766,7 @@ function statDetail(kind, key){
     }
     if (!K.fixed.some(f => f.cash && f.type === 'in')) body += `<button class="btn" data-cashset="1" style="width:100%;margin-top:12px">+ הכנסה במזומן (שלא נכנסת לבנק)</button>`;
     if (b.incCapped) body += `<div class="tip" style="background:#fff6e5;border-color:#f0c36d;margin-top:10px">ההכנסות הקבועות שהוגדרו (${money(b.fx.inc)}) גבוהות ממה שנכנס בפועל בממוצע ב־${b.ih.months} החודשים האחרונים (${money(b.ih.avg)}, בלי העברות וביט) – לכן החישוב לפי ${money(b.ih.avg)}. כדאי לתקן כאן את הסכומים או למחוק הכנסה שלא באמת נכנסת כל חודש.</div>`;
-    else if (b.fx.inc > st.inc) body += `<small style="color:#6a7a8c;display:block;margin-top:8px">התכנון לפי ${money(b.income)} – מה שאמור להיכנס עד סוף החודש.</small>`;
+    else if (b.income > st.inc + 1) body += `<small style="color:#6a7a8c;display:block;margin-top:8px">התכנון לפי ${money(b.income)} – מה שאמור להיכנס עד סוף החודש.</small>`;
   } else {
     title = 'קבועות שעוד ירדו החודש';
     const left = K.fixed.filter(f => f.type === 'out' && !['mort','loan','car'].includes(f.wz) && (f.cash || !txs.some(t => t.amt < 0 && fmatch(t.desc, f.match))));
@@ -1846,6 +1847,21 @@ function estChg(t){ // מקס/כאל: קניות מה־2 בחודש עד ה־1 �
   const d = new Date(t.d); if (isNaN(d)) return t.d; const m = d.getDate() >= 2 ? d.getMonth() + 1 : d.getMonth();
   return ymd(new Date(d.getFullYear(), m, 10));
 }
+// הכנסות קבועות שעוד לא נכנסו לבנק החודש – חישוב אחד, גם לתחזית הבנק וגם לתקציב
+function incPlan(key, st, fx, expInc){
+  const txs = K.tx.filter(t => txCycle(t) === key && t.amt > 0);
+  const gotIt = f => txs.some(t => fmatch(t.desc, f.match || mkey(f.name).split(' ')[0]));
+  const incList = K.fixed.filter(f => f.type === 'in' && !f.cash && !gotIt(f));
+  // רק הכנסות שעוברות בבנק (מזומן נספר בנפרד ב־cashFlow)
+  // הכנסה חד־פעמית (מענק, החזר מס, העברה בסכום שלא דומה לאף הכנסה קבועה) היא תוספת – לא "ההכנסה הצפויה בשם אחר"
+  const fixedMatch = t => K.fixed.some(f => f.type === 'in' && !f.cash && fmatch(t.desc, f.match || mkey(f.name).split(' ')[0]));
+  const looksLike = t => !/מענק|החזר מס|החזר ביטוח|פיצוי|זכייה|מתנה/.test(t.desc) && incList.some(f => Math.abs(t.amt - (+f.amount || 0)) <= 0.15 * (+f.amount || 0));
+  const extraInc = txs.filter(t => t.cat !== 'internal' && !(t.manual && !t.inCard && !t.inBank) && !fixedMatch(t) && !looksLike(t)).reduce((s, t) => s + t.amt, 0);
+  const stInc = st.inc - cashFlow(key).cashIn + fx.cashInc - extraInc;
+  // לא יותר ממה שחסר עד ההכנסה הצפויה של החודש (כדי לא לספור פעמיים הכנסה שכבר נכנסה בשם אחר)
+  const incToCome = Math.max(0, Math.min(incList.reduce((s, f) => s + (+f.amount || 0), 0), expInc - stInc));
+  return {incToCome, incList, extraInc};
+}
 function cashOutlook(key){
   const accts = allAccts().filter(a => a.balance != null && a.balDate);
   if (!accts.length || key !== nowKey()) return null;
@@ -1872,17 +1888,7 @@ function cashOutlook(key){
     if (ov && chg === ov.chg && isOv(t) && t.d <= ov.d) ovPart += t.amt;
   }
   let ovAdj = 0; if (ov){ ovAdj = -ov.amt - ovPart; cards += ovAdj; cardsBill += ovAdj; }
-  const txs = K.tx.filter(t => txCycle(t) === key && t.amt > 0);
-  const gotIt = f => txs.some(t => fmatch(t.desc, f.match || mkey(f.name).split(' ')[0]));
-  const incList = K.fixed.filter(f => f.type === 'in' && !f.cash && !gotIt(f));
-  // רק הכנסות שעוברות בבנק (מזומן נספר בנפרד ב־cashFlow)
-  // הכנסה חד־פעמית (מענק, החזר מס, העברה בסכום שלא דומה לאף הכנסה קבועה) היא תוספת – לא "ההכנסה הצפויה בשם אחר"
-  const fixedMatch = t => K.fixed.some(f => f.type === 'in' && !f.cash && fmatch(t.desc, f.match || mkey(f.name).split(' ')[0]));
-  const looksLike = t => !/מענק|החזר מס|החזר ביטוח|פיצוי|זכייה|מתנה/.test(t.desc) && incList.some(f => Math.abs(t.amt - (+f.amount || 0)) <= 0.15 * (+f.amount || 0));
-  const extraInc = txs.filter(t => t.cat !== 'internal' && !(t.manual && !t.inCard && !t.inBank) && !fixedMatch(t) && !looksLike(t)).reduce((s, t) => s + t.amt, 0);
-  const bf = budgetFor(key), stInc = bf.st.inc - cashFlow(key).cashIn + bf.fx.cashInc - extraInc;
-  // לא יותר ממה שחסר עד ההכנסה הצפויה של החודש (כדי לא לספור פעמיים הכנסה שכבר נכנסה בשם אחר)
-  const incToCome = Math.max(0, Math.min(incList.reduce((s, f) => s + (+f.amount || 0), 0), bf.expInc - stInc));
+  const bf = budgetFor(key), {incToCome, incList, extraInc} = bf.ip;
   const plan = fixPlan(key, ov), sumSt = s => plan.filter(x => x.st === s).reduce((a, x) => a + x.amt, 0);
   const nonLoan = sumSt('bank'), cardFix = sumSt('card'), loanLeft = leftPicture(key).loanLeft;
   const fixLeft = nonLoan + loanLeft; // רק מה שיורד ישר מהבנק
@@ -1909,7 +1915,9 @@ function budgetFor(key){
   // חודש שעבר ויש עליו דף בנק: רק מה שקרה בפועל – נכנס פחות יצא
   const actual = !isNow && st.hasBank && !st.est;
   const cIn = cashFlow(key).cashIn;
-  const income = actual ? st.inc : Math.max(expInc, st.inc + Math.max(0, fx.cashInc - cIn));
+  // מה שכבר נכנס + הקבועות שעוד לא נכנסו. הכנסה חד־פעמית לא "מבטלת" הכנסה קבועה שעוד בדרך
+  const ip = isNow && st.hasBank ? incPlan(key, st, fx, expInc) : {incToCome: 0, incList: [], extraInc: 0};
+  const income = actual ? st.inc : Math.max(expInc, st.inc + ip.incToCome + Math.max(0, fx.cashInc - cIn));
   const save = actual ? 0 : Math.round(income * (+K.goal.savePct || 0) / 100);
   // הוצאות קבועות שעוד לא ירדו = קבועות פחות מה שזוהה כקבוע
   const fixedLeft = actual ? 0 : leftPicture(key).all;
@@ -1919,7 +1927,7 @@ function budgetFor(key){
   const left = income - save - fixedLeft - varSpent - instNext;
   const r = cycleRange(key), today = new Date(); today.setHours(0, 0, 0, 0);
   const daysLeft = isNow ? Math.max(1, Math.round((r.e - today) / 864e5) + 1) : 0;
-  return {st, fx, actual, income, expInc, incCapped, ih, save, fixedLeft, varSpent, avail, left, daysLeft, r, isNow};
+  return {st, fx, ip, actual, income, expInc, incCapped, ih, save, fixedLeft, varSpent, avail, left, daysLeft, r, isNow};
 }
 
 /* ---------- תקרת הוצאות ודוח מצב ("כמה מותר להוציא בלי לחרוג") ---------- */
@@ -2094,7 +2102,7 @@ function renderHome(){
     </div>
     ${b.isNow ? `<div id="botTip"${botTipCur ? ' class="on"' : ''}>${esc(botTipCur)}</div>` : ''}
     <div class="trio">
-      <div data-stat="inc" style="cursor:pointer"><small>${b.isNow && b.expInc > st.inc ? 'נכנס עד עכשיו ›' : 'הכנסות ›'}</small><b class="pos">${money(b.isNow ? st.inc : b.income)}</b>${b.isNow && b.expInc > st.inc ? `<small style="display:block;margin-top:2px">צפוי: ${money(b.expInc)}</small>` : ''}</div>
+      <div data-stat="inc" style="cursor:pointer"><small>${b.isNow && b.income > st.inc + 1 ? 'נכנס עד עכשיו ›' : 'הכנסות ›'}</small><b class="pos">${money(b.isNow ? st.inc : b.income)}</b>${b.isNow && b.income > st.inc + 1 ? `<small style="display:block;margin-top:2px">צפוי: ${money(b.income)}</small>` : ''}</div>
       <div data-stat="out" style="cursor:pointer"><small>הוצאות ›</small><b class="neg">${money(st.spend)}</b></div>
       <div ${b.isNow ? 'data-stat="fix" style="cursor:pointer"' : ''}><small>${b.isNow ? 'קבועות שעוד ירדו ›' : 'נטו'}</small><b>${b.isNow ? money(b.fixedLeft) : money(st.net)}</b></div>
     </div>
@@ -2139,7 +2147,7 @@ function bindHome(el){
       <h4 style="margin:16px 0 6px">2. התקציב של החודש (נכנס מול יצא)</h4>` : ''}
 
       ${b.actual ? `<p style="font-size:14.5px;line-height:1.6;margin-top:0">זה חודש שכבר נגמר, אז החשבון פשוט: <b>כמה נכנס לבנק פחות כמה יצא</b> (כולל כרטיסי האשראי).</p>` : ''}
-      <div class="kv"><span>הכנסות החודש ${b.actual ? '(נכנס בפועל)' : b.st.inc >= b.expInc ? '(מה שנכנס בפועל)' : b.incCapped ? `(לפי הממוצע בפועל של ${b.ih.months} החודשים האחרונים)` : '(לפי ההכנסות הקבועות)'}</span><span class="pos">${money(b.income)}</span></div>
+      <div class="kv"><span>הכנסות החודש ${b.actual ? '(נכנס בפועל)' : b.income <= b.st.inc + 1 ? '(מה שנכנס בפועל)' : b.income > b.expInc + 1 ? `(נכנסו ${money(b.st.inc)}, ועוד ${money(b.income - b.st.inc)} שאמורים להיכנס)` : b.incCapped ? `(לפי הממוצע בפועל של ${b.ih.months} החודשים האחרונים)` : '(לפי ההכנסות הקבועות)'}</span><span class="pos">${money(b.income)}</span></div>
       ${b.incCapped && !b.actual ? `<div class="tip" style="background:#fff6e5;border-color:#f0c36d">בשאלון הוגדרו הכנסות קבועות של <b>${money(fx.inc)}</b> בחודש, אבל בפועל נכנסו בממוצע <b>${money(b.ih.avg)}</b> (בלי העברות וביט). החישוב לפי מה שנכנס בפועל. כדאי לעדכן את ההכנסות בשאלון.</div>` : ''}
       ${b.actual ? `<div class="kv"><span>פחות כל ההוצאות (בנק + אשראי)</span><span class="neg">${money(-b.varSpent)}</span></div>` : `${co && co.bal < 0 ? `<div class="kv"><span>פחות יעד הקטנת המינוס</span><span>${money(-(+K.goal.minusCut || 0))}</span></div>` : `<div class="kv"><span>פחות חיסכון מתוכנן (${K.goal.savePct}%)</span><span>${money(-b.save)}</span></div>`}
       <div class="kv"><span>פחות הוצאות שכבר יצאו</span><span class="neg">${money(-b.varSpent)}</span></div>
@@ -2614,7 +2622,8 @@ function botTipText(){
   } else if (free >= 100){
     tips.push(`בוקר טוב ${n}! אין חשש לגירעון כרגע: מותר להשתמש עוד ב־${money(free)} עד ה־${P.endLbl}, בערך ${money(Math.round(free / Math.max(1, P.daysLeft)))} ליום. לא חובה לנצל הכול.`);
     tips.push(`${n}, המאזן ירוק. נשארו ${money(free)} עד ה־${P.endLbl}. מה שלא ${bg('תוציאי', 'תוציא')} – מקטין את המינוס. סתם רעיון.`);
-  } else if (co) tips.push(`${n}, החודש אנחנו בדיוק על הקו. כל קנייה לא הכרחית – מעבר למסגרת. ${bg('תחזיקי', 'תחזיק')} חזק עד ה־${P.endLbl}.`);
+  } else if (co && end >= 0 && P.rem < 0) tips.push(`${n}, בבנק לא צפויה חריגה מהמסגרת עד ה־${P.endLbl}, אבל לפי התקציב יוצא החודש ${money(-P.rem)} יותר ממה שנכנס. עדיף לעצור קניות לא הכרחיות.`);
+  else if (co) tips.push(`${n}, החודש אנחנו בדיוק על הקו. כל קנייה לא הכרחית – מעבר למסגרת. ${bg('תחזיקי', 'תחזיק')} חזק עד ה־${P.endLbl}.`);
   if (top && top[1] > 300) tips.push(`${bg('ידעת', 'ידעת')}, ${n}? הכי הרבה כסף הלך החודש על "${top[0]}" – ${money(top[1])}. ${bg('רוצה', 'רוצה')} שנבדוק אם אפשר לחסוך שם?`);
   if (P.avgSp && P.monthly && P.avgSp > P.monthly) tips.push(`${n}, תובנה קטנה: בחודשים האחרונים יצאו בממוצע ${money(P.avgSp)} על קניות, כשיש רק ${money(P.monthly)}. הפער הזה הוא מה שמגדיל את המינוס. ${bg('בואי', 'בוא')} נסגור אותו לאט לאט.`);
   tips.push(`טיפ של היום, ${n}: לפני קנייה לא מתוכננת – ${bg('חכי', 'חכה')} יום אחד. חצי מהקניות האלה פשוט נשכחות.`);
