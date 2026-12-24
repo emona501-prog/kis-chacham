@@ -121,10 +121,10 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 .catgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
 .catgrid button{border:1.5px solid #e3e9f0;background:#fff;border-radius:12px;padding:9px;display:flex;align-items:center;gap:8px;font-size:14px;text-align:right}
 .catgrid button.on{border-color:#1f4f7a;background:#eef5fc;font-weight:700}
-#botFab{position:fixed;left:14px;bottom:calc(96px + env(safe-area-inset-bottom));width:56px;height:56px;border-radius:50%;border:0;background:linear-gradient(135deg,#e0872e,#c9631a);box-shadow:0 6px 18px rgba(0,0,0,.28);z-index:40;display:flex;align-items:center;justify-content:center;cursor:pointer}
-#botTip{position:fixed;left:14px;right:14px;max-width:420px;bottom:calc(160px + env(safe-area-inset-bottom));background:#fff;border:1.5px solid #f0c27a;border-radius:16px 16px 16px 4px;padding:12px 14px;font-size:15px;line-height:1.55;box-shadow:0 8px 24px rgba(0,0,0,.2);z-index:40;display:none;cursor:pointer}
+#botFab{position:fixed;left:14px;bottom:calc(76px + env(safe-area-inset-bottom));width:48px;height:48px;border-radius:50%;border:0;background:linear-gradient(135deg,#e0872e,#c9631a);box-shadow:0 6px 18px rgba(0,0,0,.28);z-index:40;display:flex;align-items:center;justify-content:center;cursor:pointer}
+#botTip{background:#fff;border:1.5px solid #f0c27a;border-radius:14px;padding:12px 14px;margin:0 0 12px;font-size:15px;line-height:1.55;display:none;cursor:pointer}
 #botTip.on{display:block}
-.bmsg{max-width:86%;padding:9px 12px;border-radius:14px;margin:6px 0;font-size:15.5px;line-height:1.55;white-space:pre-wrap;word-break:break-word}
+.bmsg{flex:none;max-width:86%;padding:9px 12px;border-radius:14px;margin:6px 0;font-size:15.5px;line-height:1.55;white-space:pre-wrap;word-break:break-word}
 .bmsg.u{background:#1f4f7a;color:#fff;margin-inline-start:auto;border-bottom-left-radius:4px}
 .bmsg.b{background:#f1f5f9;border-bottom-right-radius:4px}
 #toast{position:fixed;bottom:calc(84px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%) translateY(20px);background:#1a2533;color:#fff;border-radius:14px;padding:11px 16px;font-size:15px;opacity:0;pointer-events:none;transition:.25s;z-index:60;max-width:90vw;text-align:center}
@@ -168,16 +168,18 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <input type="file" id="fileIn" accept=".xlsx,.xls,.csv,.pdf,.json,application/json,application/octet-stream,image/*,application/pdf,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" multiple hidden>
 <div id="toast"></div>
 <button id="botFab" aria-label="העוזר החכם"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M9 9.5h.01M15 9.5h.01M9.5 12.5c1.5 1.2 3.5 1.2 5 0"/></svg></button>
-<div id="botTip"></div>
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '10.2';
+const VERSION = '10.3';
 // הודעות מידע שאינן קנייה: יתרה פנויה במסגרת, ניצול מסגרת, חיוב עתידי, קוד אימות וכו'
 // אפליקציות שאינן תשלום (צ'אט, עוזר חכם, דפדפן...) – לא נרשמות כקנייה גם אם מופיע בהן סכום
 const NOT_PAY_APP = /googlequicksearchbox|gemini|bard|chatgpt|openai|anthropic|claude|copilot|perplexity|telegram|whatsapp|chrome|firefox|browser|youtube|facebook|instagram|twitter|discord|signal|thoughtcrime|messenger|outlook|notes|keep|docs|translate/i;
 const NOT_PURCHASE = /לא חויב|לא חויבת|לא אושרה|לא אושר|לא בוצעה|לא בוצע|לא קיבלו|לא התקבל|נדחת|נכשל|בוטלה|בוטל|declined|failed|בקשת תשלום|מבקש(?:ת)? ממך|ממתין לאישור|היתרה הפנויה|יתרה פנויה|נוצלה|ניצול (?:ה)?מסגרת|מסגרת הכרטיס|מסגרת האשראי|חיוב עתידי|סכום החיוב הקרוב|קוד (?:אימות|הזדהות)|סיסמה חד/;
 const WHATSNEW = [
+  'לכל הוצאה קבועה אפשר לבחור איך היא יורדת – מהבנק או בכרטיס האשראי – והתחזית מחשבת לפי זה',
+  'העוזר החכם יודע גם לשנות, להוסיף ולהסיר הוצאות והכנסות קבועות – הכול באישור שלך',
+  'שיפורים ותיקוני באגים',
   'כשהיתרה בבנק קופצת בסכום שמתאים להכנסה קבועה שעוד לא נרשמה – המערכת שואלת אם זו היא, ורושמת בלחיצה אחת',
   'העוזר החכם ממשיך לענות גם בלי אינטרנט או כשנגמרת המכסה של גוגל – מתוך הנתונים שבטלפון',
   'חדש: העוזר החכם! הכפתור הכתום הצף – שואלים אותו כל דבר על הכסף: כמה להפקיד, כמה מותר להוציא, איפה לצמצם. הוא גם זורק תובנה אישית בכל כניסה',
@@ -357,6 +359,8 @@ function load(){
   let ch = 0; for (const t of K.tx || []) if (t.inst && t.inst[0] > 1 && !t.od && t.src !== 'bank'){ instShift(t); t.mt = Date.now(); ch++; }
   // תיקון חד־פעמי: "עירייה וממשלה" של מקס סווג בטעות כחשבונות בית (גני ילדים, מכללות, דרכונים…)
   if (!(K.cfg.fix || {}).gov2){ for (const t of K.tx || []) if ((t.cat === 'bills' || t.cat === 'transport') && t.src !== 'bank' && !K.rules[mkey(t.desc)]){ const c = categorize(t.desc, t.amt, '', t.src); if (c !== t.cat && (t.cat === 'bills' || c !== 'other')){ t.cat = c; t.mt = Date.now(); ch++; } } K.cfg.fix = Object.assign({}, K.cfg.fix, {gov2: 1}); ch++; }
+  // החיסכון של 1,000 לא יוצא כל חודש – לפי בקשת המשתמש הוא לא נספר כהוצאה קבועה
+  if (!(K.cfg.fix || {}).sav1){ K.tomb = K.tomb || {}; for (const f of (K.fixed || []).filter(f => f.type === 'out' && +f.amount === 1000 && (f.cat === 'save' || /חי?סכון/.test(f.name || '')))){ K.fixed = K.fixed.filter(x => x !== f); K.tomb['f:' + f.id] = Date.now(); } K.cfg.fix = Object.assign({}, K.cfg.fix, {sav1: 1}); ch++; }
   if (ch) try { localStorage.setItem(LS, JSON.stringify(K)); } catch(_) {}
 }
 let saveT = null;
@@ -1764,11 +1768,11 @@ function statDetail(kind, key){
   } else {
     title = 'קבועות שעוד ירדו החודש';
     const left = K.fixed.filter(f => f.type === 'out' && !['mort','loan','car'].includes(f.wz) && (f.cash || !txs.some(t => t.amt < 0 && fmatch(t.desc, f.match))));
-    const lp = leftPicture(key);
+    const lp = leftPicture(key), co0 = cashOutlook(key), stOf = new Map((co0 ? co0.plan : fixPlan(key)).map(x => [x.f.id, {bank: 'יורד מהבנק', card: 'בכרטיס – ייכנס לחיוב הקרוב', inbill: 'בכרטיס – כבר בתוך סכום החיוב', later: 'בכרטיס – בחיוב של החודש הבא'}[x.st]]));
     // אולי כפול: שתי הוצאות קבועות של אותו בית עסק (שם דומה) או עם אותו זיהוי
     const w1 = f => mkey(f.match || f.name).split(' ')[0] || '';
     const dupOf = f => left.find(g => g !== f && (mkey(f.name) === mkey(g.name) || (f.match && g.match && (f.match === g.match || (f.match.length > 5 && fmatch(g.name, f.match) && g.match.length > 5 && fmatch(f.name, g.match))))));
-    body = (lp.loanLeft ? line('משכנתא והלוואות', lp.loanLeft, 'לפי מה שיורד מהבנק כל חודש') : '') + '<small style="color:#6a7a8c;display:block;margin:4px 0">לוחצים על הוצאה כדי לתקן או למחוק (למשל אם היא מופיעה פעמיים – מהשאלון וגם מהוראות הקבע)</small>' + left.map(f => line(f.name, f.cash && f.cat !== 'save' ? cashEnvelope(key).leftFor(f) : +f.amount, `${CATMAP[f.cat] ? CATMAP[f.cat].name : ''}${f.cash ? (f.cat !== 'save' && cashEnvelope(key).spent ? ` · במזומן – נשאר מתוך ${money(f.amount)} (כבר רשמת ${money(Math.min(f.amount, cashEnvelope(key).spent))})` : ' · במזומן') : ''}${f.var ? ' · משתנה (ממוצע)' : ''}${f.day ? ' · בערך ב־' + f.day : ''} · ${f.wz || f.wzx ? 'מהשאלון' : f.cash ? 'מזומן' : f.match ? 'הוראת קבע / חיוב חוזר' : 'נוספה ידנית'}${dupOf(f) ? ' · <b style="color:#c0392b">אולי כפול – גם "' + esc(dupOf(f).name) + '"</b>' : ''}`, `data-fxe="${f.id}"`)).join('') || '<p style="color:#8a97a6">כל הקבועות כבר ירדו החודש</p>';
+    body = (lp.loanLeft ? line('משכנתא והלוואות', lp.loanLeft, 'לפי מה שיורד מהבנק כל חודש') : '') + '<small style="color:#6a7a8c;display:block;margin:4px 0">לוחצים על הוצאה כדי לתקן או למחוק (למשל אם היא מופיעה פעמיים – מהשאלון וגם מהוראות הקבע)</small>' + left.map(f => line(f.name, f.cash && f.cat !== 'save' ? cashEnvelope(key).leftFor(f) : +f.amount, `${CATMAP[f.cat] ? CATMAP[f.cat].name : ''}${f.cash ? (f.cat !== 'save' && cashEnvelope(key).spent ? ` · במזומן – נשאר מתוך ${money(f.amount)} (כבר רשמת ${money(Math.min(f.amount, cashEnvelope(key).spent))})` : ' · במזומן') : ''}${stOf.get(f.id) ? ' · ' + stOf.get(f.id) : ''}${f.var ? ' · משתנה (ממוצע)' : ''}${f.day ? ' · בערך ב־' + f.day : ''} · ${f.wz || f.wzx ? 'מהשאלון' : f.cash ? 'מזומן' : f.match ? 'הוראת קבע / חיוב חוזר' : 'נוספה ידנית'}${dupOf(f) ? ' · <b style="color:#c0392b">אולי כפול – גם "' + esc(dupOf(f).name) + '"</b>' : ''}`, `data-fxe="${f.id}"`)).join('') || '<p style="color:#8a97a6">כל הקבועות כבר ירדו החודש</p>';
     body += `<div class="kv" style="font-weight:700"><span>סה"כ</span><span>${money(b.fixedLeft)}</span></div>`;
   }
   modal(`<div class="sb"><h3>${title}</h3>${body}</div><div class="sf"><div class="btns">${kind !== 'fix' ? `<button class="btn" id="sdAll">לכל התנועות</button>` : ''}<button class="btn p" data-close>סגירה</button></div></div>`, ov => {
@@ -1813,6 +1817,30 @@ function leftPicture(key){
   const loanLeft = Math.max(0, Math.max(defined, bankLoan) - loanPaid);
   return {nonLoanBank, nonLoanAll, loanLeft, all: nonLoanAll + loanLeft};
 }
+// ===== איך כל הוצאה קבועה יורדת: ישר מהבנק, או דרך כרטיס האשראי (ואז היא חלק מחיוב הכרטיס ולא יורדת פעמיים) =====
+function debitIssuers(){ return new Set(K.tx.filter(t => t.src === 'bank' && /דביט|מיידי/.test(t.desc)).map(t => cardIssuer(t.desc)).filter(Boolean)); }
+function lastFixTx(f){ let b = null; if (f.match) for (const t of K.tx) if (t.amt < 0 && fmatch(t.desc, f.match) && (!b || t.d > b.d)) b = t; return b; }
+function fixVia(f, deb){
+  if (f.cash) return 'cash';
+  if (f.via === 'card' || f.via === 'bank') return f.via;
+  const t = lastFixTx(f);
+  if (t){ if (t.src === 'bank' || (deb || debitIssuers()).has(t.src) || t.inBank) return 'bank';
+    if (t.chg && dayDiff(t.chg, t.d) <= 2 && +t.chg.slice(8) !== 10) return 'bank'; // חיוב מיידי (למשל מט"ח) יורד מהחשבון ביום הקנייה
+    return 'card'; }
+  return ['subs', 'comm', 'transport'].includes(f.cat) ? 'card' : 'bank';
+}
+function addMonth(d, n){ const x = new Date(d), day = x.getDate(), y = new Date(x.getFullYear(), x.getMonth() + n, 1); y.setDate(Math.min(day, new Date(y.getFullYear(), y.getMonth() + 1, 0).getDate())); return ymd(y); }
+// מה עוד ירד מכל הוצאה קבועה שלא נראתה החודש. st: bank = מהבנק · card = ייכנס לחיוב הקרוב · inbill = כבר בתוך סכום החיוב ממקס · later = בחיוב שאחרי סוף החודש
+function fixPlan(key, ov){
+  const cyc = K.tx.filter(t => txCycle(t) === key && t.amt < 0), deb = debitIssuers(), R = cycleRange(key), s0 = ymd(R.s), endS = ymd(R.e);
+  return K.fixed.filter(f => f.type === 'out' && !f.cash && !['mort','loan','car'].includes(f.wz) && !cyc.some(t => fmatch(t.desc, f.match))).map(f => {
+    const amt = +f.amount || 0, via = fixVia(f, deb); if (via !== 'card') return {f, amt, via, st: 'bank'};
+    const t = lastFixTx(f); let d, chg;
+    if (t && t.src !== 'bank'){ let n = 0; do { n++; d = addMonth(t.d, n); } while (d < s0 && n < 24); chg = t.chg ? addMonth(t.chg, n) : estChg({d}); }
+    else { d = s0; if (+f.day > 0){ const a = new Date(R.s); a.setDate(Math.min(28, +f.day)); d = ymd(a); if (d < s0) d = addMonth(d, 1); } chg = estChg({d}); }
+    return {f, amt, via, d, chg, st: chg > endS ? 'later' : ov && d <= ov.d ? 'inbill' : 'card'};
+  });
+}
 function estChg(t){ // מקס/כאל: קניות מה־2 בחודש עד ה־1 בחודש הבא יורדות ב־10 בחודש הבא
   const d = new Date(t.d); if (isNaN(d)) return t.d; const m = d.getDate() >= 2 ? d.getMonth() + 1 : d.getMonth();
   return ymd(new Date(d.getFullYear(), m, 10));
@@ -1822,7 +1850,7 @@ function cashOutlook(key){
   if (!accts.length || key !== nowKey()) return null;
   const balDate = accts.map(a => a.balDate).sort()[0];
   const bal = accts.reduce((s, a) => s + a.balance, 0), frame = accts.reduce((s, a) => s + (+a.frame || 0), 0);
-  const debitIss = new Set(K.tx.filter(t => t.src === 'bank' && /דביט|מיידי/.test(t.desc)).map(t => cardIssuer(t.desc)).filter(Boolean));
+  const debitIss = debitIssuers();
   const back = d => ymd(new Date(new Date(d) - 864e5));
   let cards = 0, manualBank = 0, cardsBill = 0, cardsNext = 0, ovPart = 0; const endS = ymd(cycleRange(key).e);
   // סכום החיוב שהמשתמש העתיק מאפליקציית מקס – מדויק יותר מהחישוב (כולל תשלומים מעסקאות קודמות וקניות שלא נקלטו)
@@ -1850,14 +1878,15 @@ function cashOutlook(key){
   // הכנסה חד־פעמית (מענק, החזר מס, העברה בסכום שלא דומה לאף הכנסה קבועה) היא תוספת – לא "ההכנסה הצפויה בשם אחר"
   const fixedMatch = t => K.fixed.some(f => f.type === 'in' && !f.cash && fmatch(t.desc, f.match || mkey(f.name).split(' ')[0]));
   const looksLike = t => !/מענק|החזר מס|החזר ביטוח|פיצוי|זכייה|מתנה/.test(t.desc) && incList.some(f => Math.abs(t.amt - (+f.amount || 0)) <= 0.15 * (+f.amount || 0));
-  const extraInc = txs.filter(t => t.cat !== 'internal' && !(t.manual && !t.inCard) && !fixedMatch(t) && !looksLike(t)).reduce((s, t) => s + t.amt, 0);
+  const extraInc = txs.filter(t => t.cat !== 'internal' && !(t.manual && !t.inCard && !t.inBank) && !fixedMatch(t) && !looksLike(t)).reduce((s, t) => s + t.amt, 0);
   const bf = budgetFor(key), stInc = bf.st.inc - cashFlow(key).cashIn + bf.fx.cashInc - extraInc;
   // לא יותר ממה שחסר עד ההכנסה הצפויה של החודש (כדי לא לספור פעמיים הכנסה שכבר נכנסה בשם אחר)
   const incToCome = Math.max(0, Math.min(incList.reduce((s, f) => s + (+f.amount || 0), 0), bf.expInc - stInc));
-  const lp = leftPicture(key), nonLoan = lp.nonLoanBank, loanLeft = lp.loanLeft;
-  const fixLeft = nonLoan + loanLeft;
-  const end = bal + frame + manualBank + cards + incToCome - fixLeft;
-  return {bal, frame, balDate, cards, cardsBill, cardsNext, ov, ovAdj, ovPart, manualBank, incToCome, incList, extraInc, fixLeft, nonLoan, loanLeft, now: bal + frame + manualBank + cards, end};
+  const plan = fixPlan(key, ov), sumSt = s => plan.filter(x => x.st === s).reduce((a, x) => a + x.amt, 0);
+  const nonLoan = sumSt('bank'), cardFix = sumSt('card'), loanLeft = leftPicture(key).loanLeft;
+  const fixLeft = nonLoan + loanLeft; // רק מה שיורד ישר מהבנק
+  const end = bal + frame + manualBank + cards + incToCome - fixLeft - cardFix;
+  return {bal, frame, balDate, cards, cardsBill, cardsNext, ov, ovAdj, ovPart, manualBank, incToCome, incList, extraInc, fixLeft, nonLoan, cardFix, plan, loanLeft, now: bal + frame + manualBank + cards, end};
 }
 // ממוצע ההכנסות שנכנסו בפועל ב־3 החודשים המלאים האחרונים (בלי העברות/ביט חד־פעמיים)
 function incHistory(key){
@@ -2062,6 +2091,7 @@ function renderHome(){
       <div id="heroCalc" style="font-size:12.5px;opacity:.9;margin-top:4px;text-decoration:underline;cursor:pointer">איך זה מחושב?</div>
       ${b.actual ? `<div class="sm" style="margin-top:8px;font-size:13px">${b.left < 0 ? `בחודש הזה יצא יותר ממה שנכנס – ולכן החשבון ירד בעוד כ־${money(-b.left)}` : `בחודש הזה נכנס יותר ממה שיצא – החשבון השתפר בכ־${money(b.left)}`}</div>` : b.income ? `<div class="bar"><i style="width:${Math.max(3, pct)}%;${pct >= 100 ? 'background:#ff8a80' : ''}"></i></div><div class="sm" style="margin-top:6px;font-size:12.5px">הוצאת ${money(st.spend)} · ${inMinus ? `<span id="mcGoal" style="text-decoration:underline;cursor:pointer">${cut ? `יעד הקטנת מינוס ${money(cut)} בחודש` : 'לקבוע יעד להקטנת המינוס'}</span>` : `חיסכון מתוכנן ${money(b.save)}`}</div>` : '<div class="sm" style="margin-top:8px;font-size:13px">הגדירו הכנסות קבועות כדי לחשב כמה נשאר</div>'}
     </div>
+    ${b.isNow ? `<div id="botTip"${botTipCur ? ' class="on"' : ''}>${esc(botTipCur)}</div>` : ''}
     <div class="trio">
       <div data-stat="inc" style="cursor:pointer"><small>${b.isNow && b.expInc > st.inc ? 'נכנס עד עכשיו ›' : 'הכנסות ›'}</small><b class="pos">${money(b.isNow ? st.inc : b.income)}</b>${b.isNow && b.expInc > st.inc ? `<small style="display:block;margin-top:2px">צפוי: ${money(b.expInc)}</small>` : ''}</div>
       <div data-stat="out" style="cursor:pointer"><small>הוצאות ›</small><b class="neg">${money(st.spend)}</b></div>
@@ -2080,7 +2110,7 @@ function renderHome(){
       ${cats.length ? cats.map(([c, v]) => `<div class="catrow" data-cat="${c}"><span class="nm"><span class="dot" style="background:${CATMAP[c].color}"></span> ${CATMAP[c].name}</span><span class="tr"><i style="width:${Math.max(2, v / maxC * 100)}%;background:${CATMAP[c].color}"></i></span><span class="v">${money(v)}</span></div>`).join('') : '<div class="empty">אין עדיין תנועות בחודש הזה</div>'}
     </div>
     ${needSetup ? steps : ''}`;
-  bindHome(el);
+  bindHome(el); const bt = $('#botTip'); if (bt) bt.onclick = () => { const t = botTipCur; botTipCur = ''; bt.classList.remove('on'); botOpen(t); };
 }
 function bindHome(el){
   const mi = el.querySelector('#msInc'); if (mi) mi.onclick = maaserIncomeAdd;
@@ -2101,7 +2131,8 @@ function bindHome(el){
       <div class="kv" style="font-weight:700"><span>מקום עד המסגרת – עכשיו</span><span class="${co.now < 0 ? 'neg' : 'pos'}">${money(co.now)}</span></div>
       <div class="kv"><span>ועוד הכנסות שעוד ייכנסו החודש${co.incList.length ? ` (${co.incList.map(f => esc(f.name)).join(', ')})` : ''}</span><span class="pos">${money(co.incToCome)}</span></div>
       ${co.loanLeft ? `<div class="kv"><span>פחות משכנתא והלוואות שעוד ירדו מהבנק</span><span class="neg">${money(-co.loanLeft)}</span></div>` : ''}
-      <div class="kv" id="hcFix" style="cursor:pointer"><span>פחות הוצאות קבועות אחרות שעוד ירדו <span style="color:#2f6fa3;font-weight:700">(לרשימה ›)</span></span><span class="neg">${money(-co.nonLoan)}</span></div>
+      <div class="kv" id="hcFix" style="cursor:pointer"><span>פחות הוצאות קבועות שעוד ירדו ישר מהבנק <span style="color:#2f6fa3;font-weight:700">(לרשימה ›)</span></span><span class="neg">${money(-co.nonLoan)}</span></div>
+      ${co.cardFix ? `<div class="kv"><span>פחות קבועות בכרטיס שעוד ייכנסו לחיוב הקרוב</span><span class="neg">${money(-co.cardFix)}</span></div>` : ''}
       <div class="kv" style="border-top:2px solid #e3e9f0;margin-top:6px;padding-top:10px"><span><b>צפוי בסוף החודש (מעל/מתחת למסגרת)</b></span><span class="${co.end < 0 ? 'neg' : 'pos'}"><b>${money(co.end)}</b></span></div>
       ${co.bal < 0 && +K.goal.minusCut ? `<div class="kv"><span>פחות יעד הקטנת המינוס החודש</span><span>${money(-K.goal.minusCut)}</span></div><div class="kv" style="font-weight:700"><span>${co.end - K.goal.minusCut >= 0 ? 'מותר לבזבז' : 'חסר'}</span><span class="${co.end - K.goal.minusCut < 0 ? 'neg' : 'pos'}">${money(Math.abs(co.end - K.goal.minusCut))}</span></div>` : ''}
       <h4 style="margin:16px 0 6px">2. התקציב של החודש (נכנס מול יצא)</h4>` : ''}
@@ -2553,15 +2584,16 @@ function botNums(){
 }
 function botContext(){
   const key = nowKey(), {P, co, end, need, free} = botNums(), r = cycleRange(key);
-  const txs = K.tx.filter(t => txCycle(t) === key), cats = {};
+  const txs = K.tx.filter(t => txCycle(t) === key), cats = {}, debs = debitIssuers();
   for (const t of txs) if (t.amt < 0 && !NOSPEND.includes(t.cat)) cats[catOf(t).name] = Math.round((cats[catOf(t).name] || 0) - t.amt);
   const prev = [1, 2, 3].map(n => shiftKey(key, -n)).filter(k => monthsWithData().includes(k)).map(k => { const m = monthStats(k); return {month: k, income: Math.round(m.inc), spend: Math.round(m.spend)}; });
   return {
     today: ymd(new Date()), cycle: {from: ymd(r.s), to: ymd(r.e), daysLeft: P.daysLeft},
-    bank: co ? {balance: co.bal, creditFrame: co.frame, balanceDate: co.balDate, incomeStillToCome: Math.round(co.incToCome), fixedStillToGoDown: Math.round(co.fixLeft), cardBillNext: Math.round(-co.cardsBill), cardBillFromMaxApp: !!co.ov, forecastRoomAtCycleEnd: end} : null,
+    bank: co ? {balance: co.bal, creditFrame: co.frame, balanceDate: co.balDate, incomeStillToCome: Math.round(co.incToCome), mortgagesAndLoansStillToGoDown: Math.round(co.loanLeft), otherFixedStillToGoDownFromBank: Math.round(co.nonLoan), fixedOnCardNotYetInBill: Math.round(co.cardFix), cardBillNext: Math.round(-co.cardsBill), cardBillFromMaxApp: !!co.ov, forecastRoomAtCycleEnd: end} : null,
     answer: {needToDepositToAvoidOverdraftBeyondFrame: need, freeToSpendUntilCycleEnd: free, perDay: P.daysLeft ? Math.round(free / P.daysLeft) : 0},
     monthly: {fixedIncome: Math.round(P.fx.inc), ofWhichCash: Math.round(P.fx.cashInc || 0), fixedExpensesInclLoans: Math.round(P.fx.out), leftForVariable: P.monthly, avgVariableSpendLast3: P.avgSp, variableSpentThisCycle: Math.round(P.spent)},
-    fixed: K.fixed.map(f => ({name: f.name, amount: +f.amount, type: f.type === 'in' ? 'income' : 'expense', day: f.day, cash: !!f.cash})),
+    fixedStillThisCycle: co ? co.plan.map(x => ({name: x.f.name, amount: Math.round(x.amt), how: {bank: 'יורד מהבנק', card: 'ייכנס לחיוב הכרטיס הקרוב', inbill: 'כבר בתוך חיוב הכרטיס, לא נספר שוב', later: 'בכרטיס, בחיוב של החודש הבא'}[x.st]})) : [],
+    fixed: K.fixed.map(f => ({name: f.name, amount: +f.amount, type: f.type === 'in' ? 'income' : 'expense', day: f.day, paidBy: f.type === 'in' ? (f.cash ? 'cash' : 'bank') : fixVia(f, debs), alreadyHappenedThisCycle: txs.some(t => (t.amt > 0) === (f.type === 'in') && fmatch(t.desc, f.match || (f.type === 'in' ? mkey(f.name).split(' ')[0] : '')))})),
     loans: (K.loans || []).map(l => ({name: l.name || 'הלוואה', monthly: Math.round(myMonthly(l))})),
     spendByCategoryThisCycle: cats, previousMonths: prev,
     installmentsLeft: installments().slice(0, 15).map(x => ({what: x.t.desc, perMonth: Math.round(x.per), paymentsLeft: x.left})),
@@ -2578,7 +2610,7 @@ function botTipText(){
     tips.push(`${n} ${bg('יקירתי', 'יקירי')}, ${bg('שימי', 'שים')} לב: לפי המאזן חסרים ${money(need)} עד ה־${P.endLbl}. אם זה לא דחוף – האשראי נשאר היום בבית.`);
     tips.push(`${bg('רוצה', 'רוצה')} לשמור על החשבון, ${n}? החודש צריך להפקיד ${money(need)} כדי לא לחרוג. קשה? ${bg('בואי', 'בוא')} נראה יחד במה אפשר לצמצם.`);
     tips.push(`חבל, ${n} – יש לכם הכנסות יפות, ברוך השם. ${bg('בואי', 'בוא')} נעשה סדר בבלגן: חסרים ${money(need)} החודש, ואני יודע בדיוק איפה לחפש אותם.`);
-  } else if (free > 0){
+  } else if (free >= 100){
     tips.push(`בוקר טוב ${n}! אין חשש לגירעון כרגע: מותר להשתמש עוד ב־${money(free)} עד ה־${P.endLbl}, בערך ${money(Math.round(free / Math.max(1, P.daysLeft)))} ליום. לא חובה לנצל הכול.`);
     tips.push(`${n}, המאזן ירוק. נשארו ${money(free)} עד ה־${P.endLbl}. מה שלא ${bg('תוציאי', 'תוציא')} – מקטין את המינוס. סתם רעיון.`);
   } else if (co) tips.push(`${n}, החודש אנחנו בדיוק על הקו. כל קנייה לא הכרחית – מעבר למסגרת. ${bg('תחזיקי', 'תחזיק')} חזק עד ה־${P.endLbl}.`);
@@ -2589,10 +2621,10 @@ function botTipText(){
   const d = new Date(), seed = d.getDate() + d.getHours();
   return tips[need > 0 && seed % 3 ? seed % 3 : seed % tips.length];
 }
+let botTipCur = ''; // הטיפ של העוזר מוצג כשורה בתוך דף הבית, ולא מעל המספרים
 function botTipShow(){
   if (!botWho() || document.getElementById('ov')) return; const t = botTipText(); if (!t) return;
-  const el = $('#botTip'); el.textContent = t; el.classList.add('on'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('on'), 14000);
-  el.onclick = () => { el.classList.remove('on'); botOpen(t); };
+  botTipCur = t; const el = $('#botTip'); if (el){ el.textContent = t; el.classList.add('on'); }
 }
 function botHist(){ try { return JSON.parse(localStorage.getItem('kis_bot_h') || '[]'); } catch(_) { return []; } }
 function botSave(h){ try { localStorage.setItem('kis_bot_h', JSON.stringify(h.slice(-24))); } catch(_) {} }
@@ -2628,6 +2660,12 @@ function botLocal(q){
   if (has(/מנוי/)) return C.subscriptions.length ? `${n}, המנויים והחיובים החוזרים:\n` + C.subscriptions.map(x => line(x.name, `${money(x.amount)}, הבא ב־${fmtD(x.next)}`)).join('\n') : 'לא זוהו מנויים.';
   if (co && has(/אשראי|כרטיס|מקס|חיוב/)) return `${n}, חיוב האשראי הקרוב (${fmtD(nextBillDate())}): ${money(C.bank.cardBillNext)}${co.ov ? ', לפי הסכום שהוזן מאפליקציית מקס.' : '. זה חישוב מהקניות שנקלטו, ויכול להיות שהסכום האמיתי גבוה יותר. כדאי להכניס את "יתרה לחיוב" ממקס.'}`;
   if (co && has(/יתרה|עוש|בבנק|בחשבון/)) return `${n}, היתרה בבנק נכון ל־${fmtD(co.balDate)}: ${money(co.bal, true)}, והמסגרת ${money(co.frame)}.\n${main}`;
+  if (co && has(/קבוע|הוראות|הוראת/) && has(/לרדת|ירדו|ירד|עוד|נשאר|למה/)){
+    const g = s => co.plan.filter(x => x.st === s), sec = (h, l) => l.length ? L.push('', h, ...l.map(x => line(x.f.name, money(x.amt)))) : 0;
+    sec(`יורד מהבנק (${money(co.fixLeft)} יחד עם ההלוואות):`, g('bank')); if (co.loanLeft) L.push(line('משכנתאות והלוואות', money(co.loanLeft)));
+    sec('בכרטיס, עוד ייכנס לחיוב הקרוב:', g('card')); sec('כבר בתוך חיוב הכרטיס (לא נספר שוב):', g('inbill')); sec('בכרטיס, רק בחיוב של החודש הבא:', g('later'));
+    return `${n}, זה מה שעוד צריך לרדת ${till}:` + '\n' + L.join('\n').replace(/^\n/, '');
+  }
   if (has(/קבוע/)){ const out = C.fixed.filter(f => f.type === 'expense'); return `${n}, הקבועות בחודש (כולל הלוואות): ${money(C.monthly.fixedExpensesInclLoans)}\n` + out.map(f => line(f.name, money(f.amount))).join('\n'); }
   if (has(/הכנס|משכורת|נכנס/)){ const inc = C.fixed.filter(f => f.type === 'income'); return `${n}, ההכנסות הקבועות בחודש: ${money(C.monthly.fixedIncome)}\n` + inc.map(f => line(f.name, money(f.amount) + (f.cash ? ' (מזומן)' : ''))).join('\n') + (co ? `\nעוד צפוי להיכנס לבנק החודש: ${money(C.bank.incomeStillToCome)}` : ''); }
   // קטגוריה או בית עסק: "כמה הוצאנו על אוכל", "כמה הלך ברמי לוי"
@@ -2641,7 +2679,7 @@ function botLocal(q){
     if (old.length) return `${n}, מתחילת החודש (${fmtD(C.cycle.from)}) לא מצאתי הוצאה כזאת. קודם היו ${old.length} תנועות, האחרונות:\n` + old.slice(0, 5).map(x => line(`${x.desc} ${fmtD(x.d)}`, money(-x.amt))).join('\n');
   }
   if (has(/הוצאנו|הוצאתי|הוצאות|יצא/) && cats.length) return `${n}, ההוצאות מתחילת החודש:\n` + cats.slice(0, 8).map(([k, x]) => line(k, money(x))).join('\n');
-  if (has(/מותר|להוציא|לבזבז|להשתמש|מאזן|מצב|סיכום/)) return main + (co ? `\n\n${line('יתרה בבנק', money(co.bal, true))}\n${line('עוד צפוי להיכנס', money(C.bank.incomeStillToCome))}\n${line('קבועות שעוד ירדו', money(C.bank.fixedStillToGoDown))}\n${line('חיוב אשראי קרוב', money(C.bank.cardBillNext))}` : '');
+  if (has(/מותר|להוציא|לבזבז|להשתמש|מאזן|מצב|סיכום/)) return main + (co ? `\n\n${line('יתרה בבנק', money(co.bal, true))}\n${line('עוד צפוי להיכנס', money(C.bank.incomeStillToCome))}\n${line('קבועות והלוואות שעוד ירדו מהבנק', money(co.fixLeft))}\n${line('חיוב אשראי קרוב', money(C.bank.cardBillNext + co.cardFix))}` : '');
   return `${main}\n\nאת השאלה הזאת אני לא יודע לענות בלי החיבור לגוגל. בינתיים אפשר לשאול אותי על: הפקדה, כמה מותר להוציא, צמצום, יתרה, חיוב אשראי, הכנסות, קבועות, הלוואות, תשלומים, מנויים, או "כמה הוצאנו על...".`;
 }
 async function botAsk(q, hist){
@@ -2655,8 +2693,15 @@ async function botAsk(q, hist){
 פעולות שאתה יכול להציע (רק כשהמשתמש מבקש במפורש; המשתמש מאשר לפני ביצוע): 
 {"type":"add_tx","desc":"...","amount":123,"kind":"out"|"in","pay":"card"|"cash"|"bank","date":"YYYY-MM-DD"} – רישום הוצאה/הכנסה.
 {"type":"set_card_bill","amount":9109.95} – עדכון סכום החיוב הקרוב בכרטיס.
+{"type":"set_fixed","name":"השם המדויק מ-fixed","amount":123,"via":"card"|"bank","day":10} – שינוי הוצאה או הכנסה קבועה (שולחים רק את השדות שמשתנים).
+{"type":"del_fixed","name":"השם המדויק מ-fixed"} – הסרה מהרשימה הקבועה.
+{"type":"add_fixed","name":"...","amount":123,"kind":"out"|"in","via":"card"|"bank","day":10} – הוספת הוצאה או הכנסה קבועה.
 {"type":"open","view":"home"|"tx"|"ins"|"set"} – פתיחת מסך.
-החזר JSON בלבד: {"reply":"הטקסט למשתמש","action":null או אובייקט פעולה}.
+כללי יושר לפעולות: שום דבר לא משתנה עד שהמשתמש לוחץ על הכפתור. אל תכתוב "סידרתי", "עדכנתי" או "אני מסדר". כשמבקשים שינוי – צרף את הפעולה המתאימה וכתוב "לחיצה על הכפתור תבצע". אם אין פעולה מתאימה ברשימה – אמור בפשטות שאת זה אתה לא יודע לעשות. מותר לצרף כמה פעולות יחד.
+לפני הצעה להוסיף – בדוק ב-fixed ובתנועות אם זה כבר רשום, ואם כן אמור זאת ואל תציע שוב.
+כללי חישוב: אל תחשב מחדש את התחזית בעצמך ואל תמציא פירוק של סכום. הסכום הקובע הוא answer. fixedStillThisCycle הוא הפירוט המלא של מה שעוד ירד (בנוסף למשכנתאות והלוואות), ו-how אומר אם זה מהבנק או כבר בתוך חיוב הכרטיס. אחרי ביצוע פעולה האפליקציה תציג לבד את הסכום החדש.
+אם המשתמש אומר משהו שלא מתאים לנתונים – אל תסכים אוטומטית. אמור מה כתוב בנתונים, והצע תיקון אם צריך.
+החזר JSON בלבד: {"reply":"הטקסט למשתמש","actions":[רשימת פעולות, או ריקה]}.
 DATA: ${JSON.stringify(botContext())}`;
   const contents = hist.slice(-10).map(m => ({role: m.r === 'u' ? 'user' : 'model', parts: [{text: m.t}]})).concat([{role: 'user', parts: [{text: q}]}]);
   let lastErr = '';
@@ -2675,8 +2720,25 @@ DATA: ${JSON.stringify(botContext())}`;
   }
   return {reply: botLocal(q), src: quota ? 'נגמרה המכסה היומית של גוגל, אז עניתי מהנתונים שבטלפון.' : 'אין חיבור לגוגל כרגע, אז עניתי מהנתונים שבטלפון.'};
 }
-function botActLabel(a){ return a.type === 'add_tx' ? `לרשום ${a.kind === 'in' ? 'הכנסה' : 'הוצאה'}: ${a.desc || ''} ${money(Math.abs(+a.amount || 0))}` : a.type === 'set_card_bill' ? `לעדכן חיוב אשראי קרוב: ${money(+a.amount || 0)}` : a.type === 'open' ? 'לפתוח את המסך' : ''; }
+function botFix(name){ const n = normDesc(name || ''), k = mkey(name || ''); if (!n) return null; return K.fixed.find(f => f.name === name) || K.fixed.find(f => normDesc(f.name) === n) || (k.length > 2 && (l => l.length === 1 ? l[0] : null)(K.fixed.filter(f => mkey(f.name).includes(k)))) || null; }
+const VIA_NAME = {card: 'בכרטיס האשראי', bank: 'ישר מהבנק'};
+// רק פעולות שבאמת אפשר לבצע מוצגות ככפתור
+function botActs(o){ const l = (Array.isArray(o.actions) ? o.actions : [o.action]).filter(a => a && a.type); return l.filter(a => ['set_fixed', 'del_fixed'].includes(a.type) ? botFix(a.name) : a.type === 'add_fixed' ? a.name && +a.amount && !botFix(a.name) : !!botActLabel(a)).slice(0, 25); }
+function botActLabel(a){
+  if (a.type === 'del_fixed') return `להסיר מהקבועות: ${a.name}`;
+  if (a.type === 'add_fixed') return `להוסיף ${a.kind === 'in' ? 'הכנסה' : 'הוצאה'} קבועה: ${a.name} ${money(Math.abs(+a.amount || 0))}${VIA_NAME[a.via] ? ' · ' + VIA_NAME[a.via] : ''}`;
+  if (a.type === 'set_fixed') return `לעדכן את ${a.name}: ` + [+a.amount ? money(Math.abs(+a.amount)) : '', VIA_NAME[a.via] || '', +a.day ? 'ב־' + (+a.day) + ' בחודש' : ''].filter(Boolean).join(' · ');
+  return a.type === 'add_tx' ? `לרשום ${a.kind === 'in' ? 'הכנסה' : 'הוצאה'}: ${a.desc || ''} ${money(Math.abs(+a.amount || 0))}` : a.type === 'set_card_bill' ? `לעדכן חיוב אשראי קרוב: ${money(+a.amount || 0)}` : a.type === 'open' ? 'לפתוח את המסך' : ''; }
 function botDo(a){
+  if (['set_fixed', 'del_fixed', 'add_fixed'].includes(a.type)){
+    const f = botFix(a.name), now = Date.now(), via = VIA_NAME[a.via] ? a.via : undefined, day = Math.max(0, Math.min(31, parseInt(a.day) || 0)), amt = Math.abs(+a.amount || 0);
+    if (a.type === 'del_fixed'){ if (!f) return ''; K.fixed = K.fixed.filter(x => x !== f); K.tomb['f:' + f.id] = now; }
+    else if (a.type === 'set_fixed'){ if (!f) return ''; if (amt){ f.amount = amt; delete f.var; } if (via && f.type === 'out'){ f.via = via; delete f.cash; } if (day) f.day = day; f.mt = now; }
+    else { if (f || !amt) return ''; const inc = a.kind === 'in'; K.fixed.push({id: uid(), type: inc ? 'in' : 'out', name: String(a.name).slice(0, 40), amount: amt, day, cat: categorize(a.name, inc ? amt : -amt, '', via || 'bank'), match: inc ? '' : normDesc(a.name), via: inc ? undefined : via, mt: now}); }
+    save(); renderAll();
+    const {co, need, free} = botNums(), P = spendPlan();
+    return 'בוצע. ' + (!co ? '' : need > 0 ? `לפי החישוב המעודכן חסרים ${money(need)} עד ה־${P.endLbl}.` : `לפי החישוב המעודכן אפשר להוציא עוד ${money(free)} עד ה־${P.endLbl}.`);
+  }
   if (a.type === 'add_tx'){ const amt = Math.abs(+a.amount || 0); if (!amt) return; const pay = ['cash', 'card', 'bank'].includes(a.pay) ? a.pay : 'card', v = a.kind === 'in' ? amt : -amt;
     closeModal(); setTimeout(() => qReview([{desc: normDesc(a.desc || '') || (v > 0 ? 'הכנסה' : 'הוצאה'), amt: v, d: /^\d{4}-\d\d-\d\d$/.test(a.date || '') ? a.date : ymd(new Date()), pay, cat: categorize(a.desc || '', v, '', pay === 'bank' ? 'bank' : 'card'), raw: ''}]), 200); }
   else if (a.type === 'set_card_bill'){ const v = Math.abs(+a.amount || 0); if (!v) return; const c4 = (K.tx.find(t => t.src === 'max' && t.card4) || {}).card4;
@@ -2689,23 +2751,26 @@ function botOpen(first){
   if (first && (!hist.length || hist[hist.length - 1].t !== first)){ hist.push({r: 'b', t: first}); botSave(hist); }
   if (!hist.length){ hist.push({r: 'b', t: botTipText() || `שלום ${w.name}! אני כאן לכל שאלה על הכסף.`}); botSave(hist); }
   const chips = [bg('כמה אני צריכה להפקיד החודש?', 'כמה אני צריך להפקיד החודש?'), 'כמה מותר לי להוציא?', 'איפה אפשר לצמצם?', 'מה המצב שלנו החודש?'];
-  modal(`<div class="sb" style="display:flex;flex-direction:column;min-height:60vh"><h3 style="display:flex;justify-content:space-between;align-items:center">העוזר שלך <button class="btn" id="bClr" style="padding:3px 10px;min-height:0;font-size:13px">שיחה חדשה</button></h3>
-    <div id="bLog" style="flex:1;overflow-y:auto;display:flex;flex-direction:column;padding-bottom:6px"></div>
-    <div id="bChips" style="display:flex;gap:6px;overflow-x:auto;padding:6px 0">${chips.map(c => `<button class="btn" data-chip style="white-space:nowrap;padding:6px 12px;min-height:0;font-size:14px">${c}</button>`).join('')}</div>
+  modal(`<div class="sb" style="display:flex;flex-direction:column;height:72vh;overflow:hidden;padding-bottom:4px"><h3 style="display:flex;justify-content:space-between;align-items:center">העוזר שלך <button class="btn" id="bClr" style="padding:3px 10px;min-height:0;font-size:13px">שיחה חדשה</button></h3>
+    <div id="bLog" style="flex:1 1 0;min-height:0;overflow-y:auto;display:flex;flex-direction:column;padding-bottom:6px"></div>
+    <div id="bChips" style="display:flex;flex:none;gap:6px;overflow-x:auto;padding:8px 0;border-top:1px solid #eef2f6">${chips.map(c => `<button class="btn" data-chip style="white-space:nowrap;padding:6px 12px;min-height:0;font-size:14px">${c}</button>`).join('')}</div>
     </div><div class="sf"><div style="display:flex;gap:8px"><input class="in" id="bIn" placeholder="${bg('שאלי', 'שאל')} אותי כל דבר..." style="flex:1"><button class="btn p" id="bGo" style="min-width:64px">שליחה</button></div></div>`, ov => {
     const log = ov.querySelector('#bLog'), inp = ov.querySelector('#bIn');
-    const draw = () => { log.innerHTML = hist.map((m, i) => `<div class="bmsg ${m.r}">${esc(m.t)}${m.src ? `<small style="display:block;margin-top:6px;color:#7a8796;font-size:12.5px">${esc(m.src)}</small>` : ''}${m.a && !m.done ? `<div style="margin-top:8px"><button class="btn p" data-act="${i}" style="padding:6px 12px;min-height:0;font-size:14px">${esc(botActLabel(m.a))}</button></div>` : ''}</div>`).join(''); log.scrollTop = 1e6;
-      log.querySelectorAll('[data-act]').forEach(b => b.onclick = () => { const m = hist[+b.dataset.act]; m.done = 1; botSave(hist); botDo(m.a); if (document.getElementById('bLog')) draw(); }); };
+    const draw = () => { log.innerHTML = hist.map((m, i) => `<div class="bmsg ${m.r}">${esc(m.t)}${m.src ? `<small style="display:block;margin-top:6px;color:#7a8796;font-size:12.5px">${esc(m.src)}</small>` : ''}${(m.as || []).map((a, j) => (m.dn || []).includes(j) ? '' : `<button class="btn p" data-act="${i}.${j}" style="display:block;padding:8px 12px;min-height:0;font-size:14px;margin-top:8px;text-align:start;white-space:normal">${esc(botActLabel(a))}</button>`).join('')}${(m.as || []).length - (m.dn || []).length > 1 ? `<button class="btn" data-all="${i}" style="display:block;padding:8px 12px;min-height:0;font-size:14px;margin-top:8px">לבצע את כולן</button>` : ''}</div>`).join(''); log.scrollTop = 1e6;
+      log.querySelectorAll('[data-act]').forEach(b => b.onclick = () => { const [i, j] = b.dataset.act.split('.').map(Number); run(i, [j]); });
+      log.querySelectorAll('[data-all]').forEach(b => b.onclick = () => { const i = +b.dataset.all, m = hist[i]; run(i, m.as.map((_, j) => j).filter(j => !(m.dn || []).includes(j) && /_fixed$|set_card_bill/.test(m.as[j].type))); }); };
+    const run = (i, js) => { const m = hist[i]; let msg = ''; for (const j of js){ (m.dn = m.dn || []).push(j); botSave(hist); msg = botDo(m.as[j]) || msg; }
+      if (msg){ hist.push({r: 'b', t: msg}); botSave(hist); } if (document.getElementById('bLog')) draw(); };
     const send = async q => { q = (q || '').trim(); if (!q) return; inp.value = ''; const before = hist.slice(); hist.push({r: 'u', t: q}); draw();
       const wait = document.createElement('div'); wait.className = 'bmsg b'; wait.textContent = 'חושב...'; log.appendChild(wait); log.scrollTop = 1e6;
-      const o = await botAsk(q, before); hist.push({r: 'b', t: String(o.reply || ''), a: o.action && o.action.type ? o.action : undefined, src: o.src}); botSave(hist); if (document.getElementById('bLog')) draw(); };
+      const o = await botAsk(q, before); hist.push({r: 'b', t: String(o.reply || ''), as: botActs(o), src: o.src}); botSave(hist); if (document.getElementById('bLog')) draw(); };
     ov.querySelector('#bGo').onclick = () => send(inp.value); inp.onkeydown = e => { if (e.key === 'Enter') send(inp.value); };
     ov.querySelectorAll('[data-chip]').forEach(b => b.onclick = () => send(b.textContent));
     ov.querySelector('#bClr').onclick = () => { hist = [{r: 'b', t: botTipText() || `שלום ${w.name}!`}]; botSave(hist); draw(); };
     draw();
   });
 }
-document.addEventListener('click', e => { if (e.target.closest && e.target.closest('#botFab')){ $('#botTip').classList.remove('on'); botOpen(); } });
+document.addEventListener('click', e => { if (e.target.closest && e.target.closest('#botFab'))botOpen(); });
 window.kisNativeTick = function(){
   try { localStorage.setItem('kis_ntick', Date.now()); } catch(_) {}
   try { fixCardAsAmount(); } catch(_) {}
@@ -3209,6 +3274,7 @@ function editFixed(id, type){
     ${f.type === 'out' ? `<label class="f">קטגוריה</label><select class="in" id="fC">${outCats.map(([c, n]) => `<option value="${c}"${c === f.cat ? ' selected' : ''}>${n}</option>`).join('')}</select>` : ''}
     ${f.type === 'out' ? `<label class="row" style="cursor:pointer;align-items:center;margin-top:10px"><input type="checkbox" id="fV" ${f.var ? 'checked' : ''} style="width:20px;height:20px"><div class="tx2">הסכום משתנה מחודש לחודש<small>המערכת תחשב ממוצע חודשי לפי מה שירד בפועל, ותעדכן אותו בכל ייבוא</small></div></label>` : ''}
     <label class="row" style="cursor:pointer;align-items:center;margin-top:10px"><input type="checkbox" id="fCash" ${f.cash ? 'checked' : ''} style="width:20px;height:20px"><div class="tx2">במזומן<small>לא עובר בחשבון הבנק – נספר בתקציב אבל לא בחישוב היתרה בבנק</small></div></label>
+    ${f.type === 'out' ? `<label class="f">איך זה יורד?</label><select class="in" id="fVia"><option value="">המערכת מזהה לבד${isNew || f.cash ? '' : fixVia(Object.assign({}, f, {via: ''})) === 'card' ? ' (כרטיס אשראי)' : ' (ישר מהבנק)'}</option><option value="card"${f.via === 'card' ? ' selected' : ''}>בכרטיס האשראי</option><option value="bank"${f.via === 'bank' ? ' selected' : ''}>ישר מהבנק</option></select>` : ''}
     <label class="f">יום בחודש (בערך)</label><input class="in" id="fD" inputmode="numeric" style="direction:ltr" value="${f.day || ''}" placeholder="למשל 10">
     ${f.type === 'out' ? `<label class="f">איך זה מופיע בדף הבנק/אשראי (לא חובה)</label><input class="in" id="fM" value="${esc(f.match)}" placeholder="למשל: הגיחון / חברת החשמל"><small style="color:#6a7a8c;display:block;margin-top:5px">כך המערכת יודעת שההוצאה כבר ירדה החודש, ולא סופרת אותה פעמיים.</small>` : ''}
     </div><div class="sf"><div class="btns">${isNew ? '' : '<button class="btn r" id="fDel">מחיקה</button>'}<button class="btn" data-close>ביטול</button><button class="btn p" id="fGo">שמירה</button></div></div>`, ov => {
@@ -3216,7 +3282,7 @@ function editFixed(id, type){
       const name = ov.querySelector('#fN').value.trim(), amount = Math.abs(parseNum(ov.querySelector('#fA').value) || 0);
       if (!name || !amount) return toast('צריך שם וסכום');
       Object.assign(f, {name, amount, day: Math.max(0, Math.min(31, parseInt(ov.querySelector('#fD').value) || 0)), cash: ov.querySelector('#fCash').checked || undefined, mt: Date.now()});
-      if (f.type === 'out'){ f.cat = ov.querySelector('#fC').value; f.match = normDesc(ov.querySelector('#fM').value); f.var = ov.querySelector('#fV').checked || undefined; if (f.var && f.match){ const h = varHistory(f.match); if (h) f.amount = h.avg; } }
+      if (f.type === 'out'){ f.via = ov.querySelector('#fVia').value || undefined; f.cat = ov.querySelector('#fC').value; f.match = normDesc(ov.querySelector('#fM').value); f.var = ov.querySelector('#fV').checked || undefined; if (f.var && f.match){ const h = varHistory(f.match); if (h) f.amount = h.avg; } }
       if (isNew) K.fixed.push(f);
       save(); closeModal(); renderAll();
     };
