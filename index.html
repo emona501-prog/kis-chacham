@@ -171,12 +171,13 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '10.3';
+const VERSION = '10.4';
 // הודעות מידע שאינן קנייה: יתרה פנויה במסגרת, ניצול מסגרת, חיוב עתידי, קוד אימות וכו'
 // אפליקציות שאינן תשלום (צ'אט, עוזר חכם, דפדפן...) – לא נרשמות כקנייה גם אם מופיע בהן סכום
 const NOT_PAY_APP = /googlequicksearchbox|gemini|bard|chatgpt|openai|anthropic|claude|copilot|perplexity|telegram|whatsapp|chrome|firefox|browser|youtube|facebook|instagram|twitter|discord|signal|thoughtcrime|messenger|outlook|notes|keep|docs|translate/i;
 const NOT_PURCHASE = /לא חויב|לא חויבת|לא אושרה|לא אושר|לא בוצעה|לא בוצע|לא קיבלו|לא התקבל|נדחת|נכשל|בוטלה|בוטל|declined|failed|בקשת תשלום|מבקש(?:ת)? ממך|ממתין לאישור|היתרה הפנויה|יתרה פנויה|נוצלה|ניצול (?:ה)?מסגרת|מסגרת הכרטיס|מסגרת האשראי|חיוב עתידי|סכום החיוב הקרוב|קוד (?:אימות|הזדהות)|סיסמה חד/;
 const WHATSNEW = [
+  'מספר הגרסה וכפתור "בדיקת עדכון" נמצאים עכשיו בראש דף ההגדרות',
   'לכל הוצאה קבועה אפשר לבחור איך היא יורדת – מהבנק או בכרטיס האשראי – והתחזית מחשבת לפי זה',
   'העוזר החכם יודע גם לשנות, להוסיף ולהסיר הוצאות והכנסות קבועות – הכול באישור שלך',
   'שיפורים ותיקוני באגים',
@@ -3155,6 +3156,8 @@ function renderSet(){
   const el = $('#v-set'), fx = fixedTotals();
   const sal = salState(), salCode = sal && sal.sync && sal.sync.code;
   el.innerHTML = `
+    <div class="card"><div class="row"><div class="tx2"><b>גרסה ${VERSION}</b><small id="verSt">${pendingUpd ? `גרסה ${pendingUpd} מוכנה להתקנה` : 'העדכונים מגיעים לבד. אפשר גם לבדוק עכשיו'}</small></div><button class="btn p" id="verChk" style="padding:9px 14px">${pendingUpd ? 'עדכון עכשיו' : 'בדיקת עדכון'}</button></div>
+      <button class="btn" id="verNew" style="width:100%;margin-top:8px;padding:9px">מה חדש בגרסה הזאת</button></div>
     <div class="card"><div class="row"><div class="tx2"><b>שאלון היכרות</b><small>${K.prof.done ? 'מולא – אפשר לעדכן בכל זמן' : 'כמה שאלות קצרות כדי שהחישובים יהיו מדויקים'}</small></div><button class="btn p" id="sWz" style="padding:9px 14px">${K.prof.done ? 'עדכון' : 'למילוי'}</button></div></div>
     ${window.KisNative ? `<div class="card"><div class="row"><div class="tx2"><b>רישום קניות אוטומטי</b><small>${KisNative.hasAccess() ? 'פעיל – כל תשלום בארנק או הודעה מהכרטיס נרשמים לבד' : 'כבוי – צריך לאשר פעם אחת "גישה להתראות"'}</small></div>${KisNative.hasAccess() ? '<span style="color:#1e8a5a;font-weight:700">פעיל</span>' : '<button class="btn p" id="naOn">הפעלה</button>'}</div>${(() => { const nl = +localStorage.getItem('kis_nlast') || 0; return `<small style="display:block;color:#6a7a8c;margin-top:6px">${nl ? 'התראת תשלום אחרונה שנקלטה: ' + new Date(nl).toLocaleString('he-IL', {day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit'}) : 'עוד לא נקלטה התראת תשלום'}</small>`; })()}${nlogGet().length ? `<button class="btn" id="nlShow" style="width:100%;margin-top:8px">${nlogGet().length} התראות שלא זוהו – לבדיקה</button>` : ''}</div>` : ''}
     <div class="card"><h3>הקטגוריות שלי</h3>
@@ -3441,11 +3444,21 @@ async function checkUpdate(){
     const r = await fetch('index.html?v=' + Date.now(), {cache: 'no-store'}); const t = await r.text();
     const m = t.match(/const VERSION = '([\d.]+)'/);
     if (m && verNum(m[1]) > verNum(VERSION)){ pendingUpd = m[1]; if (!$('#ov') && !$('#busy').classList.contains('on')) applyUpdate(); else $('#updBar').style.display = 'block'; }
-  } catch(_) {}
+    return !!m;
+  } catch(_) { return false; }
 }
 function applyUpdate(){ save(true); toast('מתעדכן לגרסה ' + pendingUpd + '...'); setTimeout(() => location.reload(), 700); }
 $('#updBar').onclick = applyUpdate;
-document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastUpdCheck > 20 * 60e3) checkUpdate(); });
+$('#v-set').addEventListener('click', async e => {
+  if (e.target.closest('#verNew')) return showWhatsNew();
+  const b = e.target.closest('#verChk'); if (!b) return;
+  if (pendingUpd) return applyUpdate();
+  b.disabled = true; b.textContent = 'בודק...';
+  const res = await checkUpdate(), st = $('#verSt'), b2 = $('#verChk');
+  if (b2){ b2.disabled = false; b2.textContent = pendingUpd ? 'עדכון עכשיו' : 'בדיקת עדכון'; }
+  if (st) st.textContent = pendingUpd ? `גרסה ${pendingUpd} נמצאה, מתעדכן...` : res ? 'זו הגרסה הכי חדשה' : 'לא הצלחתי לבדוק – צריך חיבור לאינטרנט';
+});
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastUpdCheck > 60e3) checkUpdate(); });
 setInterval(() => { if (pendingUpd && !$('#ov') && !document.hidden) applyUpdate(); }, 15000);
 
 /* ---------- התחלה ---------- */
@@ -3455,6 +3468,9 @@ function whatsNew(){
   if (K.seenVersion === VERSION) return;
   const first = !K.seenVersion; K.seenVersion = VERSION; save(true);
   if (first) return;
+  showWhatsNew();
+}
+function showWhatsNew(){
   modal(`<div class="sb"><h3>מה חדש בגרסה ${VERSION}</h3><ul style="line-height:1.7;padding-right:20px">${WHATSNEW.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div><div class="sf"><div class="btns"><button class="btn p" data-close>מעולה</button></div></div>`);
 }
 load();
