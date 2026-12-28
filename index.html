@@ -171,12 +171,13 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '10.7';
+const VERSION = '10.8';
 // הודעות מידע שאינן קנייה: יתרה פנויה במסגרת, ניצול מסגרת, חיוב עתידי, קוד אימות וכו'
 // אפליקציות שאינן תשלום (צ'אט, עוזר חכם, דפדפן...) – לא נרשמות כקנייה גם אם מופיע בהן סכום
 const NOT_PAY_APP = /googlequicksearchbox|gemini|bard|chatgpt|openai|anthropic|claude|copilot|perplexity|telegram|whatsapp|chrome|firefox|browser|youtube|facebook|instagram|twitter|discord|signal|thoughtcrime|messenger|outlook|notes|keep|docs|translate/i;
 const NOT_PURCHASE = /לא חויב|לא חויבת|לא אושרה|לא אושר|לא בוצעה|לא בוצע|לא קיבלו|לא התקבל|נדחת|נכשל|בוטלה|בוטל|declined|failed|בקשת תשלום|מבקש(?:ת)? ממך|ממתין לאישור|היתרה הפנויה|יתרה פנויה|נוצלה|ניצול (?:ה)?מסגרת|מסגרת הכרטיס|מסגרת האשראי|חיוב עתידי|סכום החיוב הקרוב|קוד (?:אימות|הזדהות)|סיסמה חד/;
 const WHATSNEW = [
+  'שתי קניות באותו סכום באותו יום (למשל שתי נסיעות באוטובוס) נרשמות שתיהן, לפי השעה. כשלא ברור אם זו אותה קנייה – המערכת שואלת',
   'ב"צריך אישור" רואים את החלק בהודעה שבו כתוב הסכום, ונגיעה פותחת את ההודעה כולה',
   'שיפורים ותיקוני באגים',
   'בדיקה עצמית: כשמגיעה יתרה מהבנק, המערכת בודקת אם היא מתאימה לתנועות שרשומות. רק אם יש פער גדול היא שואלת מה זה היה, ורושמת לפי התשובה',
@@ -2646,21 +2647,53 @@ function suspectReasons(x, n){
 // ---- כפילויות ב"צריך אישור": אותו מייל מגיע לפעמים כשתי התראות, וגם חברת האשראי שולחת הודעה על אותה קנייה
 const MAIL_APP = /android\.gm\b|e?mail|inbox/i;
 function pendRaw(p){ return unBidi(p.txt || p.t.nraw || '').replace(/\s+/g, ''); }
+const isMail = p => MAIL_APP.test(String(p.sig || '').split('|')[0]);
 function pendSame(p, q){
   if (Math.abs(p.t.amt - q.t.amt) > 0.009 || Math.abs(dayDiff(p.t.d, q.t.d)) > 2) return false;
-  const a = pendRaw(p), b = pendRaw(q), n = Math.min(a.length, b.length, 220);
-  return (n >= 20 && a.slice(0, n) === b.slice(0, n)) || (p.t.at && q.t.at && p.sig === q.sig && Math.abs(p.t.at - q.t.at) <= 6e5);
+  const a = pendRaw(p), b = pendRaw(q), n = Math.min(a.length, b.length), txt = n >= 20 && a.slice(0, n) === b.slice(0, n), gap = p.t.at && q.t.at ? Math.abs(p.t.at - q.t.at) : Infinity;
+  if (isMail(p) && isMail(q)) return txt || (p.sig === q.sig && gap <= 12e4); // אותו מייל בדיוק; מספר הזמנה אחר = קנייה אחרת
+  return txt && gap <= 6e5;
 }
+// ---- אותה קנייה או קנייה נוספת? כל תנועה זוכרת אילו אפליקציות כבר הודיעו עליה ומתי (t.also)
+function seenBy(t){ return (t.napp ? [{a: t.napp, at: t.at || 0, n: t.nid}] : []).concat(t.also || []); }
+function markSeen(t, app, at, nid){ (t.also = t.also || []).push({a: app, at: at || 0, n: nid}); t.mt = Date.now(); }
+function sameAmt(t, a){ return Math.abs(Math.abs(t.amt) - a) < 0.01 || (t.instOrig != null && Math.abs(Math.abs(t.instOrig) - a) < 0.01); }
+// dup = אותה קנייה · ask = לא ברור, שואלים · null = קנייה חדשה
+function matchNotif(x, n){
+  const a = Math.abs(x.amt), app = notifApp(n.pkg), at = +n.time || Date.now(), mail = MAIL_APP.test(n.pkg || ''); let best = null;
+  const put = (st, t, w) => { const k = (st === 'dup' ? 0 : 1e12) + w; if (!best || k < best.k) best = {st, t, k}; };
+  for (const t of K.tx){
+    if ((t.amt > 0) !== (x.amt > 0)) continue;
+    const dd = Math.abs(dayDiff(t.od || t.d, x.d)), exact = sameAmt(t, a), sb = seenBy(t), times = sb.map(o => o.at).filter(Boolean), gap = times.length ? Math.min(...times.map(v => Math.abs(v - at))) : null;
+    if (!exact && !(t.manual && !t.nid && !sb.length && Math.abs(Math.abs(t.amt) - a) < 1)) continue;
+    const mine = sb.filter(o => o.a === app);
+    if (mine.length){ // אותה אפליקציה כבר הודיעה על התנועה הזאת
+      if (dd > 1) continue;
+      const g = Math.min(...mine.map(o => Math.abs((o.at || 0) - at))), same = mine.some(o => o.n === n.id);
+      if (same && (mail || g <= 6e5)) put('dup', t, g); else if (!mail && (same || g <= 12e5)) put('ask', t, g);
+      continue; // הודעה נפרדת אחרי יותר מ־20 דקות = קנייה נוספת
+    }
+    if (mail || t.em){ if (a >= 20 && dd <= (t.em ? 5 : 3)) put('dup', t, gap || 0); continue; } // קבלה במייל מול הודעת אשראי – מגיעות גם בהפרש של ימים
+    if (dd > 1) continue;
+    if (gap == null) put('dup', t, dd); // נרשם ביד, מקובץ או מצילום – ההודעה הראשונה היא עליו, והבאה כבר לא
+    else if (gap <= 27e5) put('dup', t, gap); // ארנק + SMS על אותה קנייה מגיעים כמעט יחד
+    else put('ask', t, gap);
+  }
+  return best;
+}
+function hhmm(ms){ const d = new Date(ms); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
 function pendRecorded(p){ // כבר רשום בתנועות (למשל מהודעת מקס). בסכום קטן זה יכול להיות מקרה, אז לא מסתירים
-  const a = Math.abs(p.t.amt); if (a < 20) return false;
-  return K.tx.some(t => (t.amt > 0) === (p.t.amt > 0) && Math.abs(dayDiff(t.od || t.d, p.t.d)) <= 3 && (Math.abs(Math.abs(t.amt) - a) < 0.01 || (t.instOrig != null && Math.abs(Math.abs(t.instOrig) - a) < 0.01)));
+  const a = Math.abs(p.t.amt); if (p.dup || a < 20) return null;
+  return K.tx.find(t => (t.amt > 0) === (p.t.amt > 0) && Math.abs(dayDiff(t.od || t.d, p.t.d)) <= 3 && sameAmt(t, a) && !seenBy(t).some(o => o.a === p.t.napp)) || null;
 }
 function pendClean(){
   const P = K.pend || []; if (!P.length) return; const out = [];
   for (const p of P){
-    if (MAIL_APP.test(String(p.sig || '').split('|')[0])){ p.t.em = 1; const nm = normDesc(String(p.t.nraw || '').split(' · ')[0]); // במייל – שם השולח הוא שם העסק
+    if (isMail(p)){ p.t.em = 1; const nm = normDesc(String(p.t.nraw || '').split(' · ')[0]); // במייל – שם השולח הוא שם העסק
       if (nm && nm.length <= 40 && p.t.desc !== nm){ p.t.desc = nm; p.t.cat = categorize(nm, p.t.amt, '', 'card'); p.reasons = p.reasons.filter(x => x !== 'אין שם של בית עסק'); } }
-    if (!out.some(q => pendSame(p, q)) && !pendRecorded(p)) out.push(p);
+    if (out.some(q => pendSame(p, q))) continue;
+    const rec = pendRecorded(p); if (rec){ markSeen(rec, p.t.napp, p.t.at, p.t.nid); continue; }
+    out.push(p);
   }
   if (out.length !== P.length) K.pend = out;
 }
@@ -2678,11 +2711,11 @@ function pendHtml(){
     ${P.map((p, i) => `<div style="border-top:1px solid #f0e2c4;padding:8px 0"><div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(p.t.desc)}</b><b class="${p.t.amt > 0 ? 'pos' : 'neg'}">${money(p.t.amt, true)}</b></div>
       <small style="display:block;color:#8a6d2b">${fmtD(p.t.d)} · ${esc(p.reasons.join(' · '))}</small>
       ${(() => { const x = pendText(p), from = String(p.t.nraw || '').split(' · ')[0]; return `<details style="margin:4px 0;font-size:13px;color:#6a7a8c;line-height:1.5"><summary style="cursor:pointer;list-style:none">${from && from !== p.t.desc ? esc(from) + ': ' : ''}${x.short} <span style="color:#2f6fa3;font-weight:700">ההודעה המלאה ›</span></summary><div style="background:#fff;border-radius:10px;padding:8px;margin-top:6px;overflow-wrap:anywhere">${x.full}</div></details>`; })()}
-      <div class="btns" style="margin-top:6px"><button class="btn p" data-pok="${i}">כן, לרשום</button><button class="btn" data-pno="${i}">לא, זו לא ${p.t.amt > 0 ? 'הכנסה' : 'קנייה'}</button></div></div>`).join('')}</div>`;
+      <div class="btns" style="margin-top:6px"><button class="btn p" data-pok="${i}">${p.dup ? 'כן, קנייה נוספת' : 'כן, לרשום'}</button><button class="btn" data-pno="${i}">${p.dup ? 'לא, אותה קנייה' : 'לא, זו לא ' + (p.t.amt > 0 ? 'הכנסה' : 'קנייה')}</button></div></div>`).join('')}</div>`;
 }
 function pendBind(el){
-  el.querySelectorAll('[data-pok]').forEach(b => b.onclick = () => { const p = K.pend.splice(+b.dataset.pok, 1)[0]; if (!p) return; K.pend = K.pend.filter(q => !pendSame(p, q)); K.tx.push(p.t); nLearn(p.sig, 'yes'); save(); renderAll(); toast('נרשם – הודעות כאלה ייכנסו מעכשיו בלי לשאול'); });
-  el.querySelectorAll('[data-pno]').forEach(b => b.onclick = () => { const p = K.pend.splice(+b.dataset.pno, 1)[0]; if (!p) return; K.pend = K.pend.filter(q => q.sig !== p.sig); nLearn(p.sig, 'no'); save(); renderAll(); toast('לא נרשם – המערכת למדה להתעלם מהודעות כאלה'); });
+  el.querySelectorAll('[data-pok]').forEach(b => b.onclick = () => { const p = K.pend.splice(+b.dataset.pok, 1)[0]; if (!p) return; if (p.dup){ K.tx.push(p.t); save(); renderAll(); return toast('נרשמה כקנייה נוספת'); } K.pend = K.pend.filter(q => !pendSame(p, q)); K.tx.push(p.t); nLearn(p.sig, 'yes'); save(); renderAll(); toast('נרשם – הודעות כאלה ייכנסו מעכשיו בלי לשאול'); });
+  el.querySelectorAll('[data-pno]').forEach(b => b.onclick = () => { const p = K.pend.splice(+b.dataset.pno, 1)[0]; if (!p) return; if (p.dup){ const o = K.tx.find(t => t.id === p.dup); if (o) markSeen(o, p.t.napp, p.t.at, p.t.nid); save(); renderAll(); return toast('בסדר, נשארת רשומה פעם אחת'); } K.pend = K.pend.filter(q => q.dup || q.sig !== p.sig); nLearn(p.sig, 'no'); save(); renderAll(); toast('לא נרשם – המערכת למדה להתעלם מהודעות כאלה'); });
 }
 // ===== העוזר החכם: מכיר את כל הנתונים והחישובים, עונה, מציע ומבצע פעולות (באישור) =====
 function botWho(){ try { return JSON.parse(localStorage.getItem('kis_bot') || 'null'); } catch(_) { return null; } }
@@ -2889,10 +2922,12 @@ window.kisNativeTick = function(){
   // התראות שלא זוהו בעבר – מנסים שוב (אחרי שיפור בזיהוי)
   const old = nlogGet(); if (old.length){ localStorage.removeItem('kis_nlog'); list = old.concat(list); }
   if (!list.length) return;
-  const seen = new Set(K.tx.map(t => t.nid).concat((K.pend || []).map(p => p.t.nid)).filter(Boolean)), done = [], added = [], now = Date.now(); let pendN = 0;
+  const seen = new Set(K.tx.map(t => t.nid).concat((K.pend || []).map(p => p.t.nid)).filter(Boolean)), done = [], added = [], now = Date.now(); let pendN = 0, touched = 0;
   let balUp = null, bankNew = 0;
   for (const n of list){
-    done.push(n.id); if (seen.has(n.id)) continue;
+    done.push(n.id);
+    // אותה התראה בדיוק: פעמיים תוך 10 דקות (או מייל) = כפילות. אחרת ממשיכים לבדיקת השעה
+    if (seen.has(n.id) && (MAIL_APP.test(n.pkg || '') || !n.time || K.tx.some(t => seenBy(t).some(o => o.n === n.id && Math.abs((o.at || n.time) - n.time) <= 6e5)) || (K.pend || []).some(q => q.t.nid === n.id && Math.abs((q.t.at || n.time) - n.time) <= 6e5))) continue;
     const all0 = (n.title || '') + ' ' + (n.text || '');
     if ((NOT_PURCHASE.test(unBidi(all0)) && !paypalParse(all0)) || NOT_PAY_APP.test(n.pkg || '') || nLearned(n) === 'no') continue; // הודעת מידע (יתרה פנויה במסגרת וכו') – לא קנייה
     if (/יתרה\s*(מעודכנת|נוכחית)/.test(unBidi(all0))){ const b = bankBalParse(all0); if (b && b.books != null && n.time){ const nd = ymd(new Date(n.time)); if (nd > b.d) b.d = nd; } /* "מעודכנת" = נכון לרגע ההודעה */ if (b && applyBankBal(b)) balUp = b; continue; }
@@ -2901,17 +2936,19 @@ window.kisNativeTick = function(){
     { const lv = (K.nlearn || {})[nSig(n)]; if (lv && lv.anchor){ const la = learnedAmt(all0, lv.anchor); if (la) x.amt = x.amt > 0 ? la : -la; } } // תיקון סכום שהמשתמש לימד
     const src = x.card4 && c4map()[x.card4] || (/מקס|max/i.test(n.title + n.text) ? 'max' : /כאל|cal/i.test(n.title + n.text) ? 'cal' : 'card');
     // אותה קנייה שכבר נרשמה (למשל גם מהארנק וגם ב־SMS) – לא פעמיים
-    if (K.tx.some(t => t.manual && t.inCard && (Math.abs(t.amt - x.amt) < 0.01 || (t.instOrig != null && Math.abs(t.instOrig - x.amt) < 0.01)) && t.d === x.d && (t.desc === x.desc || t.nid || t.sal)) || qDupOf(x) || (Math.abs(x.amt) >= 20 && K.tx.some(t => t.em && Math.abs(t.amt - x.amt) < 0.01 && Math.abs(dayDiff(t.d, x.d)) <= 5))) continue;
+    const mt = matchNotif(x, n); if (mt && mt.st === 'dup'){ markSeen(mt.t, notifApp(n.pkg), n.time, n.id); touched = 1; continue; }
     const t = {id: 'm' + uid(), nid: n.id, d: x.d, desc: x.desc, amt: x.amt, src, card4: x.card4 || undefined, manual: true, inBank: false, inCard: true, cat: x.cat, note: 'נרשם אוטומטית מהתראה של ' + notifApp(n.pkg) + ' (בטלפון האנדרואיד)', nraw: ((n.title || '') + ' · ' + (n.text || '')).slice(0, 300), napp: notifApp(n.pkg), at: n.time || now, imp: '', mt: now};
     const ni = instFromText(n.title + ' ' + n.text); if (ni && t.amt < 0) setInst(t, ni);
     t.nsig = nSig(n); if (MAIL_APP.test(n.pkg || '')){ t.em = 1; const nm = normDesc(n.title || ''); if (nm && nm.length <= 40){ t.desc = nm; t.cat = categorize(nm, t.amt, '', 'card'); } }
+    if (mt && mt.st === 'ask'){ const o = seenBy(mt.t).map(v => v.at).filter(Boolean).sort()[0]; const q = {t, dup: mt.t.id, sig: nSig(n), txt: all0.slice(0, 1200), reasons: [`כבר רשומה קנייה באותו סכום${o ? (ymd(new Date(o)) === t.d ? ' באותו יום' : ' ב־' + fmtD(ymd(new Date(o)))) + ' בשעה ' + hhmm(o) : ''}${n.time ? `, וההודעה הזאת הגיעה ב־${hhmm(n.time)}` : ''}. זו קנייה נוספת?`]}; K.pend = K.pend || []; if (!K.pend.some(z => pendSame(z, q))){ K.pend.push(q); pendN++; } continue; }
     const why = nLearned(n) === 'yes' ? [] : suspectReasons(x, n);
-    if (why.length){ K.pend = K.pend || []; const p = {t, reasons: why, sig: nSig(n), txt: all0.slice(0, 1200)}; if (K.pend.some(q => pendSame(p, q)) || pendRecorded(p)) continue; K.pend.push(p); pendN++; continue; }
+    if (why.length){ K.pend = K.pend || []; const p = {t, reasons: why, sig: nSig(n), txt: all0.slice(0, 1200)}; if (K.pend.some(q => pendSame(p, q))) continue; K.pend.push(p); pendN++; continue; }
     K.tx.push(t); added.push(t);
   }
   if (balUp || bankNew){ save(); renderAll(); toast([balUp ? `היתרה עודכנה מהבנק: ${money(balUp.bal, true)} (${fmtD(balUp.d)})` : '', bankNew ? `נוספו ${bankNew} תנועות בנק חדשות` : ''].filter(Boolean).join(' · ')); }
   KisNative.done(JSON.stringify(done));
   try { const lt = Math.max(...list.map(n => +n.time || 0)); if (lt) localStorage.setItem('kis_nlast', lt); } catch(_) {}
+  if (touched && !added.length && !pendN) save();
   if (pendN && !added.length){ save(); renderAll(); toast(pendN === 1 ? 'התראה אחת נראית לא רגילה – מחכה לאישור שלך בדף הבית' : `${pendN} התראות נראות לא רגילות – מחכות לאישור שלך בדף הבית`); }
   if (added.length){ save(); renderAll(); toast(added.length === 1 ? `נרשמה קנייה: ${added[0].desc} ${money(-added[0].amt)}` : `נרשמו אוטומטית ${added.length} קניות`); }
 };
