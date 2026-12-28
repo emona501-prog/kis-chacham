@@ -171,12 +171,14 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '10.6';
+const VERSION = '10.7';
 // הודעות מידע שאינן קנייה: יתרה פנויה במסגרת, ניצול מסגרת, חיוב עתידי, קוד אימות וכו'
 // אפליקציות שאינן תשלום (צ'אט, עוזר חכם, דפדפן...) – לא נרשמות כקנייה גם אם מופיע בהן סכום
 const NOT_PAY_APP = /googlequicksearchbox|gemini|bard|chatgpt|openai|anthropic|claude|copilot|perplexity|telegram|whatsapp|chrome|firefox|browser|youtube|facebook|instagram|twitter|discord|signal|thoughtcrime|messenger|outlook|notes|keep|docs|translate/i;
 const NOT_PURCHASE = /לא חויב|לא חויבת|לא אושרה|לא אושר|לא בוצעה|לא בוצע|לא קיבלו|לא התקבל|נדחת|נכשל|בוטלה|בוטל|declined|failed|בקשת תשלום|מבקש(?:ת)? ממך|ממתין לאישור|היתרה הפנויה|יתרה פנויה|נוצלה|ניצול (?:ה)?מסגרת|מסגרת הכרטיס|מסגרת האשראי|חיוב עתידי|סכום החיוב הקרוב|קוד (?:אימות|הזדהות)|סיסמה חד/;
 const WHATSNEW = [
+  'ב"צריך אישור" רואים את החלק בהודעה שבו כתוב הסכום, ונגיעה פותחת את ההודעה כולה',
+  'שיפורים ותיקוני באגים',
   'בדיקה עצמית: כשמגיעה יתרה מהבנק, המערכת בודקת אם היא מתאימה לתנועות שרשומות. רק אם יש פער גדול היא שואלת מה זה היה, ורושמת לפי התשובה',
   'שיפורים ותיקוני באגים בחישוב התקציב',
   'מספר הגרסה וכפתור "בדיקת עדכון" נמצאים עכשיו בראש דף ההגדרות',
@@ -2641,18 +2643,46 @@ function suspectReasons(x, n){
   if ((all.match(/\d[\d,]*\.\d{2}/g) || []).filter((v, i, arr) => arr.indexOf(v) === i).length > 2) r.push('יש בהודעה כמה סכומים שונים');
   return r;
 }
+// ---- כפילויות ב"צריך אישור": אותו מייל מגיע לפעמים כשתי התראות, וגם חברת האשראי שולחת הודעה על אותה קנייה
+const MAIL_APP = /android\.gm\b|e?mail|inbox/i;
+function pendRaw(p){ return unBidi(p.txt || p.t.nraw || '').replace(/\s+/g, ''); }
+function pendSame(p, q){
+  if (Math.abs(p.t.amt - q.t.amt) > 0.009 || Math.abs(dayDiff(p.t.d, q.t.d)) > 2) return false;
+  const a = pendRaw(p), b = pendRaw(q), n = Math.min(a.length, b.length, 220);
+  return (n >= 20 && a.slice(0, n) === b.slice(0, n)) || (p.t.at && q.t.at && p.sig === q.sig && Math.abs(p.t.at - q.t.at) <= 6e5);
+}
+function pendRecorded(p){ // כבר רשום בתנועות (למשל מהודעת מקס). בסכום קטן זה יכול להיות מקרה, אז לא מסתירים
+  const a = Math.abs(p.t.amt); if (a < 20) return false;
+  return K.tx.some(t => (t.amt > 0) === (p.t.amt > 0) && Math.abs(dayDiff(t.od || t.d, p.t.d)) <= 3 && (Math.abs(Math.abs(t.amt) - a) < 0.01 || (t.instOrig != null && Math.abs(Math.abs(t.instOrig) - a) < 0.01)));
+}
+function pendClean(){
+  const P = K.pend || []; if (!P.length) return; const out = [];
+  for (const p of P){
+    if (MAIL_APP.test(String(p.sig || '').split('|')[0])){ p.t.em = 1; const nm = normDesc(String(p.t.nraw || '').split(' · ')[0]); // במייל – שם השולח הוא שם העסק
+      if (nm && nm.length <= 40 && p.t.desc !== nm){ p.t.desc = nm; p.t.cat = categorize(nm, p.t.amt, '', 'card'); p.reasons = p.reasons.filter(x => x !== 'אין שם של בית עסק'); } }
+    if (!out.some(q => pendSame(p, q)) && !pendRecorded(p)) out.push(p);
+  }
+  if (out.length !== P.length) K.pend = out;
+}
+function pendText(p){ // הקטע שסביב הסכום, כדי שאפשר יהיה להבין מה זה
+  const t = unBidi(p.txt || p.t.nraw || '').replace(/\s+/g, ' '), a = Math.abs(p.t.instOrig != null ? p.t.instOrig : p.t.amt), h = numsIn(t).find(o => Math.abs(o.v - a) < 0.005);
+  if (!h) return {short: esc(t.slice(0, 130)) + (t.length > 130 ? '…' : ''), full: esc(t), found: false};
+  const e = h.i + h.s.length, mark = (x, y) => esc(t.slice(x, h.i)) + `<b style="background:#ffe9b8;border-radius:4px;padding:0 3px">${esc(h.s)}</b>` + esc(t.slice(e, y)), x = Math.max(0, h.i - 75), y = Math.min(t.length, e + 45);
+  return {short: (x ? '…' : '') + mark(x, y) + (y < t.length ? '…' : ''), full: mark(0, t.length), found: true};
+}
 function pendHtml(){
+  pendClean();
   const P = K.pend || []; if (!P.length) return '';
   return `<div class="card" id="pendCard" style="border:1.5px solid #f0c27a;background:#fffaf0"><h3>צריך אישור ${P.length > 1 ? '(' + P.length + ')' : ''}</h3>
     <small style="display:block;color:#8a6d2b;margin:-4px 0 8px;line-height:1.5">ההתראות האלה נראו לא רגילות, אז הן עוד לא נכנסו לחשבון. התשובה נשמרת – הודעות דומות לא יישאלו שוב.</small>
     ${P.map((p, i) => `<div style="border-top:1px solid #f0e2c4;padding:8px 0"><div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(p.t.desc)}</b><b class="${p.t.amt > 0 ? 'pos' : 'neg'}">${money(p.t.amt, true)}</b></div>
       <small style="display:block;color:#8a6d2b">${fmtD(p.t.d)} · ${esc(p.reasons.join(' · '))}</small>
-      <small style="display:block;color:#6a7a8c;margin:4px 0;line-height:1.45;max-height:4.5em;overflow:hidden">${esc(p.t.nraw || '')}</small>
+      ${(() => { const x = pendText(p), from = String(p.t.nraw || '').split(' · ')[0]; return `<details style="margin:4px 0;font-size:13px;color:#6a7a8c;line-height:1.5"><summary style="cursor:pointer;list-style:none">${from && from !== p.t.desc ? esc(from) + ': ' : ''}${x.short} <span style="color:#2f6fa3;font-weight:700">ההודעה המלאה ›</span></summary><div style="background:#fff;border-radius:10px;padding:8px;margin-top:6px;overflow-wrap:anywhere">${x.full}</div></details>`; })()}
       <div class="btns" style="margin-top:6px"><button class="btn p" data-pok="${i}">כן, לרשום</button><button class="btn" data-pno="${i}">לא, זו לא ${p.t.amt > 0 ? 'הכנסה' : 'קנייה'}</button></div></div>`).join('')}</div>`;
 }
 function pendBind(el){
-  el.querySelectorAll('[data-pok]').forEach(b => b.onclick = () => { const p = K.pend.splice(+b.dataset.pok, 1)[0]; if (!p) return; K.tx.push(p.t); nLearn(p.sig, 'yes'); save(); renderAll(); toast('נרשם – הודעות כאלה ייכנסו מעכשיו בלי לשאול'); });
-  el.querySelectorAll('[data-pno]').forEach(b => b.onclick = () => { const p = K.pend.splice(+b.dataset.pno, 1)[0]; if (!p) return; nLearn(p.sig, 'no'); save(); renderAll(); toast('לא נרשם – המערכת למדה להתעלם מהודעות כאלה'); });
+  el.querySelectorAll('[data-pok]').forEach(b => b.onclick = () => { const p = K.pend.splice(+b.dataset.pok, 1)[0]; if (!p) return; K.pend = K.pend.filter(q => !pendSame(p, q)); K.tx.push(p.t); nLearn(p.sig, 'yes'); save(); renderAll(); toast('נרשם – הודעות כאלה ייכנסו מעכשיו בלי לשאול'); });
+  el.querySelectorAll('[data-pno]').forEach(b => b.onclick = () => { const p = K.pend.splice(+b.dataset.pno, 1)[0]; if (!p) return; K.pend = K.pend.filter(q => q.sig !== p.sig); nLearn(p.sig, 'no'); save(); renderAll(); toast('לא נרשם – המערכת למדה להתעלם מהודעות כאלה'); });
 }
 // ===== העוזר החכם: מכיר את כל הנתונים והחישובים, עונה, מציע ומבצע פעולות (באישור) =====
 function botWho(){ try { return JSON.parse(localStorage.getItem('kis_bot') || 'null'); } catch(_) { return null; } }
@@ -2871,18 +2901,18 @@ window.kisNativeTick = function(){
     { const lv = (K.nlearn || {})[nSig(n)]; if (lv && lv.anchor){ const la = learnedAmt(all0, lv.anchor); if (la) x.amt = x.amt > 0 ? la : -la; } } // תיקון סכום שהמשתמש לימד
     const src = x.card4 && c4map()[x.card4] || (/מקס|max/i.test(n.title + n.text) ? 'max' : /כאל|cal/i.test(n.title + n.text) ? 'cal' : 'card');
     // אותה קנייה שכבר נרשמה (למשל גם מהארנק וגם ב־SMS) – לא פעמיים
-    if (K.tx.some(t => t.manual && t.inCard && (Math.abs(t.amt - x.amt) < 0.01 || (t.instOrig != null && Math.abs(t.instOrig - x.amt) < 0.01)) && t.d === x.d && (t.desc === x.desc || t.nid || t.sal)) || qDupOf(x)) continue;
+    if (K.tx.some(t => t.manual && t.inCard && (Math.abs(t.amt - x.amt) < 0.01 || (t.instOrig != null && Math.abs(t.instOrig - x.amt) < 0.01)) && t.d === x.d && (t.desc === x.desc || t.nid || t.sal)) || qDupOf(x) || (Math.abs(x.amt) >= 20 && K.tx.some(t => t.em && Math.abs(t.amt - x.amt) < 0.01 && Math.abs(dayDiff(t.d, x.d)) <= 5))) continue;
     const t = {id: 'm' + uid(), nid: n.id, d: x.d, desc: x.desc, amt: x.amt, src, card4: x.card4 || undefined, manual: true, inBank: false, inCard: true, cat: x.cat, note: 'נרשם אוטומטית מהתראה של ' + notifApp(n.pkg) + ' (בטלפון האנדרואיד)', nraw: ((n.title || '') + ' · ' + (n.text || '')).slice(0, 300), napp: notifApp(n.pkg), at: n.time || now, imp: '', mt: now};
     const ni = instFromText(n.title + ' ' + n.text); if (ni && t.amt < 0) setInst(t, ni);
-    t.nsig = nSig(n);
+    t.nsig = nSig(n); if (MAIL_APP.test(n.pkg || '')){ t.em = 1; const nm = normDesc(n.title || ''); if (nm && nm.length <= 40){ t.desc = nm; t.cat = categorize(nm, t.amt, '', 'card'); } }
     const why = nLearned(n) === 'yes' ? [] : suspectReasons(x, n);
-    if (why.length){ K.pend = K.pend || []; K.pend.push({t, reasons: why, sig: nSig(n)}); pendN++; continue; }
+    if (why.length){ K.pend = K.pend || []; const p = {t, reasons: why, sig: nSig(n), txt: all0.slice(0, 1200)}; if (K.pend.some(q => pendSame(p, q)) || pendRecorded(p)) continue; K.pend.push(p); pendN++; continue; }
     K.tx.push(t); added.push(t);
   }
   if (balUp || bankNew){ save(); renderAll(); toast([balUp ? `היתרה עודכנה מהבנק: ${money(balUp.bal, true)} (${fmtD(balUp.d)})` : '', bankNew ? `נוספו ${bankNew} תנועות בנק חדשות` : ''].filter(Boolean).join(' · ')); }
   KisNative.done(JSON.stringify(done));
   try { const lt = Math.max(...list.map(n => +n.time || 0)); if (lt) localStorage.setItem('kis_nlast', lt); } catch(_) {}
-  if (pendN && !added.length){ save(); renderAll(); toast(`התראה אחת נראית לא רגילה – בדף הבית מחכה לאישור שלך`); }
+  if (pendN && !added.length){ save(); renderAll(); toast(pendN === 1 ? 'התראה אחת נראית לא רגילה – מחכה לאישור שלך בדף הבית' : `${pendN} התראות נראות לא רגילות – מחכות לאישור שלך בדף הבית`); }
   if (added.length){ save(); renderAll(); toast(added.length === 1 ? `נרשמה קנייה: ${added[0].desc} ${money(-added[0].amt)}` : `נרשמו אוטומטית ${added.length} קניות`); }
 };
 function smsParse(text){
