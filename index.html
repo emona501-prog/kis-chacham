@@ -171,12 +171,14 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '11.1';
+const VERSION = '11.2';
 // הודעות מידע שאינן קנייה: יתרה פנויה במסגרת, ניצול מסגרת, חיוב עתידי, קוד אימות וכו'
 // אפליקציות שאינן תשלום (צ'אט, עוזר חכם, דפדפן...) – לא נרשמות כקנייה גם אם מופיע בהן סכום
 const NOT_PAY_APP = /googlequicksearchbox|gemini|bard|chatgpt|openai|anthropic|claude|copilot|perplexity|telegram|whatsapp|chrome|firefox|browser|youtube|facebook|instagram|twitter|discord|signal|thoughtcrime|messenger|outlook|notes|keep|docs|translate/i;
 const NOT_PURCHASE = /לא חויב|לא חויבת|לא אושרה|לא אושר|לא בוצעה|לא בוצע|לא קיבלו|לא התקבל|נדחת|נכשל|בוטלה|בוטל|declined|failed|בקשת תשלום|מבקש(?:ת)? ממך|ממתין לאישור|היתרה הפנויה|יתרה פנויה|נוצלה|ניצול (?:ה)?מסגרת|מסגרת הכרטיס|מסגרת האשראי|חיוב עתידי|סכום החיוב הקרוב|קוד (?:אימות|הזדהות)|סיסמה חד/;
 const WHATSNEW = [
+  'בפירוט ההכנסות רואים באיזה תאריך כל הכנסה קבועה נכנסה, ובהצעות לקבועים אפשר לבחור "לא להציע שוב"',
+  'שיפורים ותיקוני באגים',
   'שיבוץ חכם לקטגוריות: עסק שלא מוכר נבדק עם Gemini לפי השם שלו. אם לא בטוח – הוא נכנס ל"לא ידוע" ולא לקטגוריה מנוחשת',
   'נגיעה בקטגוריה בהגדרות פותחת את התנועות שלה, ובכל תנועה כתוב למה היא שם',
   'קנייה בכרטיס דביט שהגיעה גם מהארנק וגם מהבנק נספרת פעם אחת, גם אם ההודעות הגיעו בזמנים שונים',
@@ -373,6 +375,8 @@ function load(){
   let ch = 0; for (const t of K.tx || []) if (t.inst && t.inst[0] > 1 && !t.od && t.src !== 'bank'){ instShift(t); t.mt = Date.now(); ch++; }
   // תיקון חד־פעמי: "עירייה וממשלה" של מקס סווג בטעות כחשבונות בית (גני ילדים, מכללות, דרכונים…)
   if (!(K.cfg.fix || {}).gov2){ for (const t of K.tx || []) if ((t.cat === 'bills' || t.cat === 'transport') && t.src !== 'bank' && !K.rules[mkey(t.desc)]){ const c = categorize(t.desc, t.amt, '', t.src); if (c !== t.cat && (t.cat === 'bills' || c !== 'other')){ t.cat = c; t.mt = Date.now(); ch++; } } K.cfg.fix = Object.assign({}, K.cfg.fix, {gov2: 1}); ch++; }
+  // הכנסה קבועה שנוספה פעמיים מתוך "זיהינו הכנסות שחוזרות" – נשארת אחת
+  for (const f of (K.fixed || []).filter(f => f.type === 'in' && f.sugKey)) if (K.fixed.some(g => g !== f && g.type === 'in' && mkey(g.name) === mkey(f.name) && Math.abs(g.amount - f.amount) <= 0.35 * f.amount)){ K.fixed = K.fixed.filter(x => x !== f); K.tomb = K.tomb || {}; K.tomb['f:' + f.id] = Date.now(); ch++; }
   // כל שורות "דביט (חיוב מיידי)" קיבלו בטעות קטגוריה אחת, כי אין בהן שם של בית עסק
   if (!(K.cfg.fix || {}).deb1){ const now = Date.now(); for (const t of K.tx || []) if (t.amt < 0 && isDebLine(t) && t.cat !== 'cardpay'){ t.cat = 'cardpay'; t.mt = now; } for (const t of K.tx || []) if (t.amt < 0 && ['super', 'comm', 'other'].includes(t.cat) && !(K.rules || {})[mkey(t.desc)]){ const c = /מבחן (?:נהיגה|תאוריה|תיאוריה|מעשי)|אגרת מבחן/.test(t.desc) ? 'kids' : /אלקטריק/.test(t.desc) ? 'home' : ''; if (c){ t.cat = c; t.mt = now; } } for (const k in K.rules || {}) if (/דביט|חיוב מיידי/.test(k)) K.rules[k] = {cat: 'cardpay', mt: now}; K.cfg.fix = Object.assign({}, K.cfg.fix, {deb1: 1}); ch++; }
   // החיסכון של 1,000 לא יוצא כל חודש – לפי בקשת המשתמש הוא לא נספר כהוצאה קבועה
@@ -1326,6 +1330,13 @@ function billReview(b, file, next){
     };
   });
 }
+// להכנסה קבועה אין תמיד "איך זה מופיע בבנק" – אז מזהים לפי השם שלה
+function incKey(f){ return f.match || mkey(f.name).split(' ')[0]; }
+function knownFixed(type, desc, amt, key){
+  const k = mkey(desc);
+  return K.fixed.some(f => f.type === type && (f.sugKey === key || mkey(f.name) === k || (f.match && (fmatch(desc, f.match) || k.split(' ').slice(0, 2).join(' ').includes(f.match))) || (type === 'in' && !f.match && incKey(f).length > 2 && fmatch(desc, incKey(f)) && Math.abs((+f.amount || 0) - amt) <= 0.35 * amt)));
+}
+function sugNo(){ try { return JSON.parse(localStorage.getItem('kis_sugno') || '[]'); } catch(_) { return []; } }
 // חיובים והכנסות שחוזרים כל חודש – הצעה להוסיף כקבועים
 function fixedSuggestions(){
   const cutoff = ymd(new Date(Date.now() - 130 * 864e5));
@@ -1337,13 +1348,13 @@ function fixedSuggestions(){
     if (t.cat === 'loan' && (K.loans || []).length) continue;
     const k = (t.amt > 0 ? '+' : '-') + mkey(t.desc); (by[k] = by[k] || []).push(t);
   }
-  const out = [];
+  const out = [], no = sugNo();
   for (const [k, arr] of Object.entries(by)){
     const months = new Set(arr.map(t => ymOf(t.d))); if (months.size < 2) continue;
     const amts = arr.map(t => Math.abs(t.amt)), avg = amts.reduce((a, b) => a + b, 0) / amts.length;
     if (amts.some(a => Math.abs(a - avg) > Math.max(15, avg * (arr[0].amt > 0 ? 0.3 : 0.25)))) continue;
     const t0 = arr[arr.length - 1], match = mkey(t0.desc).split(' ').slice(0, 2).join(' ');
-    if (K.fixed.some(f => f.match && (fmatch(t0.desc, f.match) || match.includes(f.match))) || K.fixed.some(f => f.sugKey === k)) continue;
+    if (no.includes(k) || knownFixed(arr[0].amt > 0 ? 'in' : 'out', t0.desc, avg, k)) continue;
     const days = arr.map(t => +t.d.slice(8)), day = days.sort((a, b) => a - b)[Math.floor(days.length / 2)];
     out.push({key: k, name: t0.desc, amount: Math.round(avg * 100) / 100, day, cat: t0.cat, match, type: arr[0].amt > 0 ? 'in' : 'out', src: t0.src === 'bank' ? 'בנק' : SRC_NAME[t0.src], months: months.size});
   }
@@ -1396,8 +1407,9 @@ function suggestFixedModal(list, title, after){
   list = list || fixedSuggestions();
   if (!list.length){ toast('לא נמצאו חיובים חוזרים חדשים'); if (after) after(); return; }
   modal(`<div class="sb"><h3>${esc(title || 'זיהינו חיובים והכנסות שחוזרים כל חודש')}</h3><p style="margin-top:0;font-size:14.5px;color:#4a5a6c">מסמנים מה להוסיף להכנסות/הוצאות הקבועות. אפשר לתקן סכום.</p>
-    ${list.map((x, i) => `<label class="row" style="cursor:pointer;align-items:center"><input type="checkbox" data-sg="${i}" checked style="width:20px;height:20px"><div class="tx2">${esc(x.name)}<small>${x.type === 'in' ? 'הכנסה' : CATMAP[x.cat] ? CATMAP[x.cat].name : ''}${x.months && !x.note ? ' · ' + x.months + ' חודשים' : ''}${x.src ? ' · ' + x.src : ''}${x.day ? ' · בערך ב־' + x.day : ''}${x.note ? `<br><span style="color:${x.var ? '#b9770e' : '#1e8a5a'}">${esc(x.note)}</span>` : ''}</small></div><input class="in" data-sa="${i}" value="${x.amount || ''}" inputmode="decimal" placeholder="₪" style="width:92px;direction:ltr;padding:7px;${x.type === 'in' ? 'color:#1e8a5a' : 'color:#c0392b'}"></label>`).join('')}
-    </div><div class="sf"><div class="btns"><button class="btn" id="sgSkip">לא עכשיו</button><button class="btn p" id="sgGo" style="flex:2">הוספה לקבועים</button></div></div>`, ov => {
+    ${list.map((x, i) => `<label class="row" style="cursor:pointer;align-items:center"><input type="checkbox" data-sg="${i}" ${x.key && x.months && x.months < 3 ? '' : 'checked'} style="width:20px;height:20px"><div class="tx2">${esc(x.name)}<small>${x.type === 'in' ? 'הכנסה' : CATMAP[x.cat] ? CATMAP[x.cat].name : ''}${x.months && !x.note ? ' · ' + x.months + ' חודשים' : ''}${x.src ? ' · ' + x.src : ''}${x.day ? ' · בערך ב־' + x.day : ''}${x.note ? `<br><span style="color:${x.var ? '#b9770e' : '#1e8a5a'}">${esc(x.note)}</span>` : ''}</small></div><input class="in" data-sa="${i}" value="${x.amount || ''}" inputmode="decimal" placeholder="₪" style="width:92px;direction:ltr;padding:7px;${x.type === 'in' ? 'color:#1e8a5a' : 'color:#c0392b'}"></label>`).join('')}
+    </div><div class="sf"><div class="btns"><button class="btn" id="sgSkip">לא עכשיו</button>${list.some(x => x.key) ? '<button class="btn" id="sgNever">לא להציע שוב</button>' : ''}<button class="btn p" id="sgGo" style="flex:2">הוספה לקבועים</button></div></div>`, ov => {
+    const nv = ov.querySelector('#sgNever'); if (nv) nv.onclick = () => { try { localStorage.setItem('kis_sugno', JSON.stringify([...new Set(sugNo().concat(list.map(x => x.key).filter(Boolean)))])); } catch(_) {} closeModal(); renderAll(); if (after) after(); };
     ov.querySelector('#sgSkip').onclick = () => { closeModal(); if (after) after(); };
     ov.querySelector('#sgGo').onclick = () => {
       const now = Date.now(); let n = 0;
@@ -1815,7 +1827,7 @@ function statDetail(kind, key){
     body += `<div class="kv" style="font-weight:700"><span>סה"כ נכנס</span><span class="pos">${money(st.inc)}</span></div>`;
     const exp = K.fixed.filter(f => f.type === 'in');
     if (exp.length){
-      body += '<h4 style="margin:14px 0 2px">הכנסות קבועות שהוגדרו</h4><small style="color:#6a7a8c;display:block;margin-bottom:4px">לוחצים על הכנסה כדי לקשר אותה למה שנכנס בבנק, או לתקן את הסכום</small>' + exp.map(f => { const inn = f.match && got.some(t => fmatch(t.desc, f.match)); return line(f.name, +f.amount, (f.cash ? 'במזומן – לא עובר בבנק' : inn ? 'נכנסה החודש' : (b.isNow ? 'עוד לא נכנסה' : 'לא זוהתה')) + (f.day ? ` · בערך ב־${f.day}` : ''), f.cash ? 'data-cashset="1"' : `data-fin="${f.id}"`); }).join('');
+      body += '<h4 style="margin:14px 0 2px">הכנסות קבועות שהוגדרו</h4><small style="color:#6a7a8c;display:block;margin-bottom:4px">לוחצים על הכנסה כדי לקשר אותה למה שנכנס בבנק, או לתקן את הסכום</small>' + exp.map(f => { const inn = got.find(t => fmatch(t.desc, incKey(f))); return line(f.name, +f.amount, (f.cash ? 'במזומן – לא עובר בבנק' : inn ? `נכנסה ב־${fmtD(inn.d)}` : (b.isNow ? 'עוד לא נכנסה' : 'לא זוהתה')) + (f.day ? ` · בערך ב־${f.day}` : ''), f.cash ? 'data-cashset="1"' : `data-fin="${f.id}"`); }).join('');
       body += `<div class="kv"><span>סה"כ צפוי לפי הקבועות</span><span>${money(b.fx.inc)}</span></div>`;
     }
     if (!K.fixed.some(f => f.cash && f.type === 'in')) body += `<button class="btn" data-cashset="1" style="width:100%;margin-top:12px">+ הכנסה במזומן (שלא נכנסת לבנק)</button>`;
