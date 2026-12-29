@@ -171,12 +171,13 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '10.9';
+const VERSION = '11.0';
 // הודעות מידע שאינן קנייה: יתרה פנויה במסגרת, ניצול מסגרת, חיוב עתידי, קוד אימות וכו'
 // אפליקציות שאינן תשלום (צ'אט, עוזר חכם, דפדפן...) – לא נרשמות כקנייה גם אם מופיע בהן סכום
 const NOT_PAY_APP = /googlequicksearchbox|gemini|bard|chatgpt|openai|anthropic|claude|copilot|perplexity|telegram|whatsapp|chrome|firefox|browser|youtube|facebook|instagram|twitter|discord|signal|thoughtcrime|messenger|outlook|notes|keep|docs|translate/i;
 const NOT_PURCHASE = /לא חויב|לא חויבת|לא אושרה|לא אושר|לא בוצעה|לא בוצע|לא קיבלו|לא התקבל|נדחת|נכשל|בוטלה|בוטל|declined|failed|בקשת תשלום|מבקש(?:ת)? ממך|ממתין לאישור|היתרה הפנויה|יתרה פנויה|נוצלה|ניצול (?:ה)?מסגרת|מסגרת הכרטיס|מסגרת האשראי|חיוב עתידי|סכום החיוב הקרוב|קוד (?:אימות|הזדהות)|סיסמה חד/;
 const WHATSNEW = [
+  'פרסומות, הודעות משלוח, תזכורות וניוזלטרים כבר לא נשמרים ברשימת ההתראות. ומה שכן מגיע לשם – אפשר ללמד בנגיעה להתעלם',
   'קבלה במייל והודעת אשראי על אותה חנות בסכומים שונים – המערכת שואלת אם זו אותה קנייה, ומשאירה את הסכום שחויב באמת',
   'קנייה בכרטיס דביט שמופיעה גם בהודעת הבנק נרשמת פעם אחת',
   'שתי קניות באותו סכום באותו יום (למשל שתי נסיעות באוטובוס) נרשמות שתיהן, לפי השעה. כשלא ברור אם זו אותה קנייה – המערכת שואלת',
@@ -2453,19 +2454,39 @@ function dedupeSal(){
 }
 // התראות שנקלטו ולא זוהו כקנייה – נשמרות לבדיקה בהגדרות
 function nlogGet(){ try { return JSON.parse(localStorage.getItem('kis_nlog') || '[]'); } catch(_) { return []; } }
-function nlogAdd(n){ try { const l = nlogGet().filter(x => x.id !== n.id); l.unshift({id: n.id, pkg: n.pkg, title: n.title, text: n.text, time: n.time}); localStorage.setItem('kis_nlog', JSON.stringify(l.slice(0, 15))); } catch(_) {} }
+function nlogAdd(n){ try { const sq = x => ((x.title || '') + (x.text || '')).replace(/\s+/g, ''), l = nlogGet().filter(x => x.id !== n.id && sq(x) !== sq(n)); l.unshift({id: n.id, pkg: n.pkg, title: n.title, text: n.text, time: n.time}); localStorage.setItem('kis_nlog', JSON.stringify(l.slice(0, 15))); } catch(_) {} }
+// ---- הודעות שיש בהן סכום אבל הן לא קנייה: פרסומות, משלוחים, תזכורות, הצעות לחניה, ניוזלטרים
+const BUY_SURE = /אושרה\s|אושרה\.|בוצעה (?:עסקה|רכישה)|עסקה (?:בכרטיס|בסך|על סך)|בבית העסק|(?:^|\s)חויב(?:ת|ה)?\s|התשלום (?:התקבל|בוצע|אושר)|התקבל תשלום|שולם בהצלחה|קיבלת מ|paypal/i;
+const JUNK_MSG = /להפעלת חנ[יי]ה|עלות הפעלה|זמין עבורך בחניון|(?:רצינו|ברצוננו) להזכיר|(?:ההטבה|המבצע|המחיר)[^.]{0,60}(?:תסתיים|יסתיים|מסתיי|בתוקף עד)|התשלום החודשי[^.]{0,50}יהיה|הודעה על משלוח|(?:משלוח|חבילה|החבילה)[^.]{0,60}(?:ממתי[ןנ]|בדרך אליך|נמסר|הגיע)|דואר ישראל|להצטרף לקבוצ|הזמין אותך להצטרף|קוד קופון|קופון|להסרה (?:השב|שלח|מרשימ|לחצ)|רק היום|עד \d{1,2}% הנחה|\d{1,2}% הנחה/;
+const MAIL_BUY = /(?:^|[\s"'(])ה?קבלה(?:[\s,.:!]|$)|חשבונית|הזמנתך|ההזמנה שלך|אישור (?:ה)?הזמנה|תודה (?:ש|על )ה?(?:קני|רכיש|הזמנ|נסע)|קבלת רכישה|חיוב|חויב|שילמת|receipt|invoice|your order|order (?:confirm|number|#)|payment (?:received|confirm)|you paid|אישור (?:ה)?תשלום|תשלום[^.]{0,80}(?:בוצע|התקבל|אושר)|אגרת/i;
+const HAS_MONEY = /(?:₪|ש["״']{1,2}ח|שח|ILS|NIS|\$|€|USD|EUR)\s*\d|\d\s*(?:₪|ש["״']{1,2}ח|שח|ILS|NIS|\$|€|USD|EUR)/;
+// פרטים אישיים שמופיעים לפעמים בקבלות (תעודת זהות, תאריך לידה) לא נשמרים ולא מסתנכרנים
+function scrub(t){ return String(t || '').replace(/((?:תעודת\s*זהות|ת[."״]?ז\.?|מספר\s*זהות)[^\d]{0,12})\d{5,9}/g, '$1•••').replace(/(תאריך\s*לידה[^\d]{0,6})\d{1,2}[\/.]\d{1,2}[\/.]\d{2,4}/g, '$1•••'); }
+function isJunk(n){
+  const pkg = String(n.pkg || ''), t = unBidi((n.title || '') + ' ' + (n.text || '')).replace(/\s+/g, ' ');
+  if (/wallet|spay|google\.android\.gms/i.test(pkg)) return false;
+  if (BUY_SURE.test(t)) return false;
+  if (/פרסומת/.test(t.slice(0, 90))) return true;
+  if (/יתרה\s*(?:מעודכנת|נוכחית)|תנועות\s*אחרונות/.test(t)) return false;
+  if (MAIL_APP.test(pkg)) return !(MAIL_BUY.test(t) && HAS_MONEY.test(t)); // מייל נבדק רק אם הוא נראה כמו קבלה או חיוב
+  return JUNK_MSG.test(t);
+}
 function nlogShow(){
-  const l = nlogGet();
-  modal(`<div class="sb"><h3>התראות שלא זוהו</h3><small style="color:#6a7a8c;display:block;margin-bottom:8px">אלה התראות תשלום שנקלטו אבל לא הובנו. לוחצים על התראה כדי להוסיף אותה, ואפשר לצלם את המסך ולשלוח לתיקון.</small>
-    ${l.length ? l.map((x, i) => `<div class="card" data-nl="${i}" style="box-shadow:none;border:1.5px solid #e3e9f0;padding:10px;cursor:pointer"><b>${esc(x.title || '')}</b><div style="font-size:14px">${esc(x.text || '')}</div><small style="color:#9aa8b6;direction:ltr;display:block;text-align:left">${esc(x.pkg || '')} · ${x.time ? new Date(x.time).toLocaleString('he-IL') : ''}</small></div>`).join('') : '<div class="empty">אין – כל ההתראות זוהו</div>'}
+  const l = nlogGet().filter(x => !isJunk(x) && nLearned(x) !== 'no');
+  modal(`<div class="sb"><h3>התראות שלא זוהו</h3><small style="color:#6a7a8c;display:block;margin-bottom:8px;line-height:1.5">הודעות עם סכום, שלא ברור אם הן קנייה. הן לא נרשמו. אפשר לרשום אותן, או ללמד את המערכת להתעלם מהודעות כאלה.</small>
+    ${l.length ? l.map((x, i) => `<div class="card" style="box-shadow:none;border:1.5px solid #e3e9f0;padding:10px"><b>${esc(x.title || '')}</b><div style="font-size:14px;overflow-wrap:anywhere;max-height:9em;overflow:hidden">${esc(String(x.text || '').replace(/\s+/g, ' ').trim())}</div><small style="color:#9aa8b6;display:block">${esc(notifApp(x.pkg))} · ${x.time ? new Date(x.time).toLocaleString('he-IL') : ''}</small>
+      <div class="btns" style="margin-top:8px"><button class="btn p" data-nl="${i}">זו קנייה, לרשום</button><button class="btn" data-ni="${i}">להתעלם מכאלה</button></div></div>`).join('') : '<div class="empty">אין הודעות שמחכות לבדיקה</div>'}
     </div><div class="sf"><div class="btns"><button class="btn" data-close>סגירה</button>${l.length ? '<button class="btn" id="nlClr">ניקוי הרשימה</button>' : ''}</div></div>`, ov => {
     ov.querySelectorAll('[data-nl]').forEach(c => c.onclick = () => { const x = l[+c.dataset.nl]; closeModal(); quickText(((x.title || '') + ' ' + (x.text || '')).replace(/[₪]/g, ' שקל ')); });
+    ov.querySelectorAll('[data-ni]').forEach(c => c.onclick = () => { const x = l[+c.dataset.ni], sg = nSig(x); nLearn(sg, 'no'); save(); try { localStorage.setItem('kis_nlog', JSON.stringify(nlogGet().filter(y => nSig(y) !== sg))); } catch(_) {}
+      l.forEach((y, i) => { if (nSig(y) === sg){ const b = ov.querySelector(`[data-ni="${i}"]`); if (b) b.closest('.card').remove(); } }); toast('בסדר, מעכשיו מתעלמים מהודעות כאלה'); });
     const cl = ov.querySelector('#nlClr'); if (cl) cl.onclick = () => { localStorage.removeItem('kis_nlog'); closeModal(); renderAll(); };
   });
 }
-function notifApp(pkg){ pkg = String(pkg || ''); return /walletnfcrel|google\.android\.gms|wallet/i.test(pkg) ? 'Google Wallet' : /spay/i.test(pkg) ? 'Samsung Pay' : /max|leumicard/i.test(pkg) ? 'אפליקציית מקס' : /cal|icc/i.test(pkg) ? 'אפליקציית כאל' : /messag|sms|mms/i.test(pkg) ? 'הודעות SMS' : /whatsapp/i.test(pkg) ? 'וואטסאפ' : /bit|poalim/i.test(pkg) ? 'ביט / פועלים' : /mizrahi|tefahot/i.test(pkg) ? 'מזרחי טפחות' : pkg || 'אפליקציה'; }
+function notifApp(pkg){ pkg = String(pkg || ''); return /walletnfcrel|google\.android\.gms|wallet/i.test(pkg) ? 'Google Wallet' : /spay/i.test(pkg) ? 'Samsung Pay' : /max|leumicard/i.test(pkg) ? 'אפליקציית מקס' : /cal|icc/i.test(pkg) ? 'אפליקציית כאל' : /messag|sms|mms/i.test(pkg) ? 'הודעות SMS' : /whatsapp/i.test(pkg) ? 'וואטסאפ' : /bit|poalim/i.test(pkg) ? 'ביט / פועלים' : /mizrahi|tefahot/i.test(pkg) ? 'מזרחי טפחות' : /android\.gm$/i.test(pkg) ? 'Gmail' : /pango/i.test(pkg) ? 'פנגו' : pkg || 'אפליקציה'; }
 // תיקון: תנועות שנרשמו מהתראה עם מספר הכרטיס בתור סכום
 function fixCardAsAmount(){
+  for (const t of K.tx) if (t.nraw && /לידה|זהות/.test(t.nraw)){ const c = scrub(t.nraw); if (c !== t.nraw){ t.nraw = c; t.mt = Date.now(); try { save(); } catch(_) {} } }
   for (const t of K.tx){ if (!t.nraw || !/paypal/i.test(t.nraw)) continue; const r = paypalParse(t.nraw); if (r && Math.abs(r.amt - t.amt) > 0.01 && !t.fixedPP){ t.amt = r.amt; t.desc = r.desc; t.cat = r.cat; t.fixedPP = 1; t.mt = Date.now(); try { save(); } catch(_) {} } }
   let ch = 0;
   for (const t of K.tx.slice()){
@@ -2743,6 +2764,8 @@ function pendRecorded(p){ // כבר רשום בתנועות (למשל מהודע
 function pendClean(){
   const P = K.pend || []; if (!P.length) return; const out = [];
   for (const p of P){
+    if (!p.dup && isJunk({pkg: String(p.sig || '').split('|')[0], text: p.txt || p.t.nraw})) continue;
+    if (p.txt) p.txt = scrub(p.txt); if (p.t.nraw) p.t.nraw = scrub(p.t.nraw);
     if (isMail(p)){ p.t.em = 1; const nm = normDesc(String(p.t.nraw || '').split(' · ')[0]); // במייל – שם השולח הוא שם העסק
       if (nm && nm.length <= 40 && p.t.desc !== nm){ p.t.desc = nm; p.t.cat = categorize(nm, p.t.amt, '', 'card'); p.reasons = p.reasons.filter(x => x !== 'אין שם של בית עסק'); } }
     if (out.some(q => pendSame(p, q))) continue;
@@ -2984,21 +3007,22 @@ window.kisNativeTick = function(){
     // אותה התראה בדיוק: פעמיים תוך 10 דקות (או מייל) = כפילות. אחרת ממשיכים לבדיקת השעה
     if (seen.has(n.id) && (MAIL_APP.test(n.pkg || '') || !n.time || K.tx.some(t => seenBy(t).some(o => o.n === n.id && Math.abs((o.at || n.time) - n.time) <= 6e5)) || (K.pend || []).some(q => q.t.nid === n.id && Math.abs((q.t.at || n.time) - n.time) <= 6e5))) continue;
     const all0 = (n.title || '') + ' ' + (n.text || '');
-    if ((NOT_PURCHASE.test(unBidi(all0)) && !paypalParse(all0)) || NOT_PAY_APP.test(n.pkg || '') || nLearned(n) === 'no') continue; // הודעת מידע (יתרה פנויה במסגרת וכו') – לא קנייה
+    if ((NOT_PURCHASE.test(unBidi(all0)) && !paypalParse(all0)) || NOT_PAY_APP.test(n.pkg || '') || nLearned(n) === 'no' || (nLearned(n) !== 'yes' && isJunk(n))) continue; // הודעת מידע (יתרה פנויה במסגרת וכו') – לא קנייה
     if (/יתרה\s*(מעודכנת|נוכחית)/.test(unBidi(all0))){ const b = bankBalParse(all0); if (b && b.books != null && n.time){ const nd = ymd(new Date(n.time)); if (nd > b.d) b.d = nd; } /* "מעודכנת" = נכון לרגע ההודעה */ if (b && applyBankBal(b)) balUp = b; continue; }
     if (/תנועות\s*אחרונות/.test(unBidi(all0))){ bankNew += addBankTxs(bankTxParse(all0)); continue; }
     const x = notifParse(n); if (!x){ nlogAdd(n); continue; }
     { const lv = (K.nlearn || {})[nSig(n)]; if (lv && lv.anchor){ const la = learnedAmt(all0, lv.anchor); if (la) x.amt = x.amt > 0 ? la : -la; } } // תיקון סכום שהמשתמש לימד
-    const src = x.card4 && c4map()[x.card4] || (/מקס|max/i.test(n.title + n.text) ? 'max' : /כאל|cal/i.test(n.title + n.text) ? 'cal' : 'card');
     // אותה קנייה שכבר נרשמה (למשל גם מהארנק וגם ב־SMS) – לא פעמיים
     const mailApp = MAIL_APP.test(n.pkg || ''); if (mailApp && !((K.nlearn || {})[nSig(n)] || {}).anchor){ const tot = mailTotal(all0); if (tot > Math.abs(x.amt)) x.amt = x.amt > 0 ? tot : -tot; }
+    if (!x.card4 || mailApp){ const c = unBidi(all0).match(/ספרות אחרונות[^\d]{0,45}(\d{4})(?!\d)/); if (c) x.card4 = c[1]; }
+    const src = x.card4 && c4map()[x.card4] || (/מקס|max/i.test(n.title + n.text) ? 'max' : /כאל|cal/i.test(n.title + n.text) ? 'cal' : 'card');
     const mt = matchNotif(x, n); if (mt && mt.st === 'dup'){ markSeen(mt.t, notifApp(n.pkg), n.time, n.id); touched = 1; continue; }
-    const t = {id: 'm' + uid(), nid: n.id, d: x.d, desc: x.desc, amt: x.amt, src, card4: x.card4 || undefined, manual: true, inBank: false, inCard: true, cat: x.cat, note: 'נרשם אוטומטית מהתראה של ' + notifApp(n.pkg) + ' (בטלפון האנדרואיד)', nraw: ((n.title || '') + ' · ' + (n.text || '')).slice(0, 300), napp: notifApp(n.pkg), at: n.time || now, imp: '', mt: now};
+    const t = {id: 'm' + uid(), nid: n.id, d: x.d, desc: x.desc, amt: x.amt, src, card4: x.card4 || undefined, manual: true, inBank: false, inCard: true, cat: x.cat, note: 'נרשם אוטומטית מהתראה של ' + notifApp(n.pkg) + ' (בטלפון האנדרואיד)', nraw: scrub((n.title || '') + ' · ' + (n.text || '')).slice(0, 300), napp: notifApp(n.pkg), at: n.time || now, imp: '', mt: now};
     const ni = instFromText(n.title + ' ' + n.text); if (ni && t.amt < 0) setInst(t, ni);
     t.nsig = nSig(n); if (mailApp){ t.em = 1; const nm = normDesc(n.title || ''); if (nm && nm.length <= 40){ t.desc = nm; t.cat = categorize(nm, t.amt, '', 'card'); } }
-    if (mt && mt.st === 'ask'){ const o = seenBy(mt.t).map(v => v.at).filter(Boolean).sort()[0]; const q = {t, dup: mt.t.id, sig: nSig(n), txt: all0.slice(0, 1200), reasons: [`כבר רשומה קנייה באותו סכום${o ? (ymd(new Date(o)) === t.d ? ' באותו יום' : ' ב־' + fmtD(ymd(new Date(o)))) + ' בשעה ' + hhmm(o) : ''}${n.time ? `, וההודעה הזאת הגיעה ב־${hhmm(n.time)}` : ''}. זו קנייה נוספת?`]}; K.pend = K.pend || []; if (!K.pend.some(z => pendSame(z, q))){ K.pend.push(q); pendN++; } continue; }
+    if (mt && mt.st === 'ask'){ const o = seenBy(mt.t).map(v => v.at).filter(Boolean).sort()[0]; const q = {t, dup: mt.t.id, sig: nSig(n), txt: scrub(all0).slice(0, 1200), reasons: [`כבר רשומה קנייה באותו סכום${o ? (ymd(new Date(o)) === t.d ? ' באותו יום' : ' ב־' + fmtD(ymd(new Date(o)))) + ' בשעה ' + hhmm(o) : ''}${n.time ? `, וההודעה הזאת הגיעה ב־${hhmm(n.time)}` : ''}. זו קנייה נוספת?`]}; K.pend = K.pend || []; if (!K.pend.some(z => pendSame(z, q))){ K.pend.push(q); pendN++; } continue; }
     const why = nLearned(n) === 'yes' ? [] : suspectReasons(x, n);
-    if (why.length){ K.pend = K.pend || []; const p = {t, reasons: why, sig: nSig(n), txt: all0.slice(0, 1200)}; if (K.pend.some(q => pendSame(p, q))) continue; K.pend.push(p); pendN++; continue; }
+    if (why.length){ K.pend = K.pend || []; const p = {t, reasons: why, sig: nSig(n), txt: scrub(all0).slice(0, 1200)}; if (K.pend.some(q => pendSame(p, q))) continue; K.pend.push(p); pendN++; continue; }
     K.tx.push(t); added.push(t);
   }
   if (balUp || bankNew){ save(); renderAll(); toast([balUp ? `היתרה עודכנה מהבנק: ${money(balUp.bal, true)} (${fmtD(balUp.d)})` : '', bankNew ? `נוספו ${bankNew} תנועות בנק חדשות` : ''].filter(Boolean).join(' · ')); }
