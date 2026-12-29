@@ -171,12 +171,14 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '10.8';
+const VERSION = '10.9';
 // הודעות מידע שאינן קנייה: יתרה פנויה במסגרת, ניצול מסגרת, חיוב עתידי, קוד אימות וכו'
 // אפליקציות שאינן תשלום (צ'אט, עוזר חכם, דפדפן...) – לא נרשמות כקנייה גם אם מופיע בהן סכום
 const NOT_PAY_APP = /googlequicksearchbox|gemini|bard|chatgpt|openai|anthropic|claude|copilot|perplexity|telegram|whatsapp|chrome|firefox|browser|youtube|facebook|instagram|twitter|discord|signal|thoughtcrime|messenger|outlook|notes|keep|docs|translate/i;
 const NOT_PURCHASE = /לא חויב|לא חויבת|לא אושרה|לא אושר|לא בוצעה|לא בוצע|לא קיבלו|לא התקבל|נדחת|נכשל|בוטלה|בוטל|declined|failed|בקשת תשלום|מבקש(?:ת)? ממך|ממתין לאישור|היתרה הפנויה|יתרה פנויה|נוצלה|ניצול (?:ה)?מסגרת|מסגרת הכרטיס|מסגרת האשראי|חיוב עתידי|סכום החיוב הקרוב|קוד (?:אימות|הזדהות)|סיסמה חד/;
 const WHATSNEW = [
+  'קבלה במייל והודעת אשראי על אותה חנות בסכומים שונים – המערכת שואלת אם זו אותה קנייה, ומשאירה את הסכום שחויב באמת',
+  'קנייה בכרטיס דביט שמופיעה גם בהודעת הבנק נרשמת פעם אחת',
   'שתי קניות באותו סכום באותו יום (למשל שתי נסיעות באוטובוס) נרשמות שתיהן, לפי השעה. כשלא ברור אם זו אותה קנייה – המערכת שואלת',
   'ב"צריך אישור" רואים את החלק בהודעה שבו כתוב הסכום, ונגיעה פותחת את ההודעה כולה',
   'שיפורים ותיקוני באגים',
@@ -2096,7 +2098,7 @@ function renderHome(){
   const endLbl = (() => { const e = b.r.e; return `${e.getDate()}/${e.getMonth() + 1}`; })();
   el.innerHTML = `
     <div class="mnav"><button id="mPrev">${ICON.prev}</button><b>${b.r.label}</b><button id="mNext"${curKey >= nowKey() ? ' disabled style="opacity:.35"' : ''}>${ICON.next}</button></div>
-    ${searchBox()}${b.isNow ? quickBox() : ''}${b.isNow ? incAskHtml() + gapAskHtml() + pendHtml() : ''}${b.isNow ? recentBox() : ''}
+    ${searchBox()}${b.isNow ? quickBox() : ''}${b.isNow ? incAskHtml() + gapAskHtml() + pairHtml() + pendHtml() : ''}${b.isNow ? recentBox() : ''}
     <div class="hero">
       <div class="lbl">${b.isNow ? (L >= 0 ? `מותר לבזבז עד ${endLbl}` : bankLimits ? `חסר כדי לסיים את החודש (${endLbl}) בלי חריגה` : 'חריגה מהתקציב החודש') : (b.left >= 0 ? 'נשאר בסוף החודש' : 'גירעון בחודש הזה')}</div>
       <div class="big${L < 0 ? ' neg' : ''}">${b.isNow && L < 0 && bankLimits ? money(-L) : money(L)}</div>
@@ -2176,7 +2178,7 @@ function bindHome(el){
   el.querySelectorAll('[data-acct]').forEach(r => r.onclick = () => editAcct(r.dataset.acct));
   el.querySelectorAll('[data-cat]').forEach(r => r.onclick = () => { txFilter = {cat: r.dataset.cat, key: curKey, q: ''}; show('tx'); });
   el.querySelectorAll('[data-stat]').forEach(d => d.onclick = () => statDetail(d.dataset.stat, curKey));
-  pendBind(el); incAskBind(el); gapBind(el);
+  pendBind(el); incAskBind(el); gapBind(el); pairBind(el);
   const sdc = el.querySelector('#subDueCard'); if (sdc) sdc.onclick = () => subDueModal(subDue());
   el.querySelectorAll('[data-al]').forEach(d => d.onclick = () => { const a = d.dataset.al;
     if (a === 'bank'){ const h = el.querySelector('#heroCalc'); if (h) h.click(); }
@@ -2496,16 +2498,68 @@ function bankTxParse(text){
     const v = parseNum(m[4]); if (!v || dd > 31 || mm > 12) continue; out.push({d: y + '-' + pad(mm) + '-' + pad(dd), amt: (m[3] || m[5]) ? -v : v}); }
   return out;
 }
+function isMaxTx(t){ return t.src === 'max' || (t.card4 && c4map()[t.card4] === 'max'); }
+// קנייה בדביט שנרשמה מהתראה, והבנק מודיע שהכסף ירד: אותה תנועה. נשארת שורה אחת, עם שם העסק והסכום מהבנק
+function cardOfBank(x, used){
+  const l = K.tx.filter(t => t.manual && t.inCard && t.src !== 'bank' && !t.inst && !isMaxTx(t) && !(used && used.has(t)) && (t.amt > 0) === (x.amt > 0) && Math.abs(t.amt - x.amt) < (Math.abs(x.amt) < 20 ? 0.01 : 1) && dayDiff(x.d, t.d) >= -1 && dayDiff(x.d, t.d) <= 3);
+  return l.sort((a, b) => Math.abs(a.amt - x.amt) - Math.abs(b.amt - x.amt) || Math.abs(dayDiff(a.d, x.d)) - Math.abs(dayDiff(b.d, x.d)))[0];
+}
+function toBankTx(t, x){ t.src = 'bank'; t.inBank = true; t.inCard = true; t.noBal = true; t.amt = x.amt; delete t.chg; t.mt = Date.now(); }
+// "תנועה בבנק" בלי שם שמתאימה בדיוק להוצאה/הכנסה קבועה או להלוואה שעוד לא נרשמה החודש – מקבלת את השם שלה
+function nameBankTx(t){
+  if (t.desc !== 'תנועה בבנק' || txCycle(t) !== nowKey()) return false; const a = Math.abs(t.amt), near = v => v > 0 && Math.abs(v - a) <= Math.max(0.5, 0.005 * v); let c = [];
+  if (t.amt < 0){ for (const p of fixPlan(nowKey())) if (p.st === 'bank' && near(p.amt)) c.push({n: p.f.name, m: p.f.match, cat: p.f.cat}); if (leftPicture(nowKey()).loanLeft > 1) for (const l of K.loans || []) if (near(myMonthly(l))) c.push({n: l.name || 'הלוואה', cat: 'loan'}); }
+  else for (const f of K.fixed) if (f.type === 'in' && !f.cash && near(+f.amount) && !K.tx.some(z => z !== t && z.amt > 0 && txCycle(z) === nowKey() && fmatch(z.desc, f.match || mkey(f.name).split(' ')[0]))) c.push({n: f.name, m: f.match || mkey(f.name).split(' ')[0]});
+  if (c.length !== 1) return false;
+  t.desc = !c[0].m || fmatch(c[0].n, c[0].m) ? c[0].n : c[0].n + ' ' + c[0].m; if (t.cat === 'other' || t.cat === 'incother') t.cat = c[0].cat || categorize(t.desc, t.amt, '', 'bank'); t.mt = Date.now(); return true;
+}
 function addBankTxs(list){
-  let n = 0; const now = Date.now();
+  let n = 0; const now = Date.now(), used = new Set();
   for (const x of list){
-    const d0 = new Date(x.d).getTime();
-    const has = K.tx.some(t => (t.amt > 0) === (x.amt > 0) && (Math.abs(t.amt - x.amt) < 0.01 || (t.instOrig != null && Math.abs(t.instOrig - x.amt) < 0.01)) && Math.abs(new Date(t.od || t.d).getTime() - d0) <= 864e5 * 3);
-    if (has) continue;
-    const bi = K.tx.find(t => balIncSame(t, x)); if (bi){ bi.amt = x.amt; bi.d = x.d; delete bi.balInc; bi.mt = now; continue; }
-    K.tx.push({id: 'm' + uid(), d: x.d, desc: 'תנועה בבנק', amt: x.amt, noBal: true, src: 'bank', manual: true, inBank: true, inCard: false, cat: x.amt > 0 ? 'incother' : 'other', note: 'נרשם מהודעת "תנועות אחרונות" של הבנק – אפשר לשנות קטגוריה. ייבוא דף בנק יחליף אותה בשורה המלאה.', mt: now}); n++;
+    // כל תנועה בהודעה מתאימה לשורה אחת בלבד – שתי תנועות באותו סכום הן שתי תנועות
+    const has = K.tx.filter(t => !used.has(t) && !isMaxTx(t) && (t.amt > 0) === (x.amt > 0) && sameAmt(t, Math.abs(x.amt)) && (t.src === 'bank' || !(t.manual && t.inCard)) && Math.abs(dayDiff(t.od || t.d, x.d)) <= (t.src === 'bank' && t.manual && t.desc === 'תנועה בבנק' ? 0 : 3)).sort((p, q) => Math.abs(dayDiff(p.d, x.d)) - Math.abs(dayDiff(q.d, x.d)))[0];
+    if (has){ used.add(has); continue; }
+    const c = cardOfBank(x, used); if (c){ toBankTx(c, x); used.add(c); continue; }
+    const bi = K.tx.find(t => !used.has(t) && balIncSame(t, x)); if (bi){ bi.amt = x.amt; bi.d = x.d; delete bi.balInc; bi.mt = now; used.add(bi); continue; }
+    const t = {id: 'm' + uid(), d: x.d, desc: 'תנועה בבנק', amt: x.amt, noBal: true, src: 'bank', manual: true, inBank: true, inCard: false, cat: x.amt > 0 ? 'incother' : 'other', note: 'נרשם מהודעת "תנועות אחרונות" של הבנק – אפשר לשנות קטגוריה. ייבוא דף בנק יחליף אותה בשורה המלאה.', mt: now};
+    K.tx.push(t); used.add(t); nameBankTx(t); n++;
   }
   return n;
+}
+// תיקון למה שכבר נרשם
+function fixBankDup(){
+  let n = 0;
+  for (const b of K.tx.filter(t => t.src === 'bank' && t.manual && t.desc === 'תנועה בבנק')){
+    const c = cardOfBank(b); if (c){ toBankTx(c, b); K.tx = K.tx.filter(t => t !== b); K.tomb[b.id] = Date.now(); n++; continue; }
+    if (nameBankTx(b)) n++;
+  }
+  return n;
+}
+// ---- קבלה במייל מול חיוב באשראי: אותה חנות, סכום אחר (משלוח, הנחה, או שנקרא סכום חלקי)
+function shopToks(d){ return normDesc(d || '').toLowerCase().split(/[^\u05d0-\u05eaa-z0-9]+/).map(w => w.replace(/^ה(?=..{2,})/, '')).filter(w => w.length >= 3 && !/^(בעמ|ltd|inc|com|www|store|shop|רכישה|בכרטיס|קנייה|תודה|הזמנה|חנות|ישראל|israel|ירושלים)$/.test(w)); }
+function sameShop(a, b){ const x = shopToks(a), y = new Set(shopToks(b)); return x.some(w => y.has(w)); }
+function isEm(t){ return !!t.em || MAIL_APP.test(String(t.nsig || '').split('|')[0]); }
+function mailCard(m){ // m = תנועה מהמייל; מחזיר את חיוב האשראי שנראה שהוא אותה קנייה
+  const a = Math.abs(m.amt), ok = t => t !== m && !isEm(t) && t.src !== 'bank' && t.amt < 0 && m.amt < 0 && !seenBy(t).some(o => m.napp && o.a === m.napp) && Math.abs(dayDiff(t.od || t.d, m.d)) <= 3;
+  return K.tx.filter(t => { const v = Math.abs(t.instOrig != null ? t.instOrig : t.amt); return ok(t) && v / a >= 0.7 && v / a <= 1.45 && sameShop(t.desc, m.desc); }).sort((p, q) => Math.abs(Math.abs(p.amt) - a) - Math.abs(Math.abs(q.amt) - a))[0] || null;
+}
+function pairNow(){ for (const m of K.tx) if (isEm(m) && !m.nd && !(m.also || []).length && dayDiff(ymd(new Date()), m.d) <= 40){ const c = mailCard(m); if (c) return {m, c}; } return null; }
+function pairHtml(){
+  const p = pairNow(); if (!p) return ''; const v = t => money(Math.abs(t.instOrig != null ? t.instOrig : t.amt));
+  return `<div class="card" id="pairCard" style="border:1.5px solid #f0c27a;background:#fffaf0"><h3>אותה קנייה?</h3>
+    <div class="kv"><span>חיוב באשראי · ${esc(p.c.desc)} · ${fmtD(p.c.d)}</span><b style="white-space:nowrap">${v(p.c)}</b></div><div class="kv"><span>קבלה במייל · ${esc(p.m.desc)} · ${fmtD(p.m.d)}</span><b style="white-space:nowrap">${v(p.m)}</b></div>
+    <small style="display:block;color:#8a6d2b;margin:6px 0 10px;line-height:1.5">אם זו אותה קנייה, יישאר רק החיוב באשראי, כי זה מה שיורד באמת.</small>
+    <div class="btns"><button class="btn p" id="pairYes">כן, אותה קנייה</button><button class="btn" id="pairNo">לא, שתי קניות</button></div></div>`;
+}
+function pairBind(el){
+  const y = el.querySelector('#pairYes'); if (!y) return;
+  y.onclick = () => { const p = pairNow(); if (!p) return renderAll(); if (p.c.cat === 'other' && p.m.cat !== 'other') p.c.cat = p.m.cat; markSeen(p.c, p.m.napp || 'מייל', p.m.at, p.m.nid); K.tx = K.tx.filter(t => t !== p.m); K.tomb[p.m.id] = Date.now(); save(); renderAll(); toast('נשאר רק החיוב באשראי'); };
+  el.querySelector('#pairNo').onclick = () => { const p = pairNow(); if (p){ p.m.nd = 1; p.m.mt = Date.now(); } save(); renderAll(); toast('בסדר, שתיהן נשארות'); };
+}
+// במייל יש כמה סכומים (מוצרים, משלוח) – הקובע הוא הסכום הכולל
+function mailTotal(txt){
+  const t = unBidi(txt).replace(/\s+/g, ' '), re = /(?:סה["״']{0,2}כ|סך[\s-]*ה?כו?ל|לתשלום|סכום (?:ה)?(?:חיוב|הזמנה|עסקה)|grand total|(?:order )?total)[^\d]{0,30}(\d[\d,]*(?:\.\d+)?)/gi; let m, best = 0;
+  while ((m = re.exec(t))){ const v = parseNum(m[1]); if (v > best && v < 1e5) best = v; } return best;
 }
 function applyBankBal(b){
   if (!b || !K.acct) return false;
@@ -2692,6 +2746,7 @@ function pendClean(){
     if (isMail(p)){ p.t.em = 1; const nm = normDesc(String(p.t.nraw || '').split(' · ')[0]); // במייל – שם השולח הוא שם העסק
       if (nm && nm.length <= 40 && p.t.desc !== nm){ p.t.desc = nm; p.t.cat = categorize(nm, p.t.amt, '', 'card'); p.reasons = p.reasons.filter(x => x !== 'אין שם של בית עסק'); } }
     if (out.some(q => pendSame(p, q))) continue;
+    if (isMail(p) && !p.dup){ const c = mailCard(p.t); if (c && !sameAmt(c, Math.abs(p.t.amt))){ p.dup = c.id; p.reasons = [`כבר רשום חיוב באשראי של ${money(Math.abs(c.instOrig != null ? c.instOrig : c.amt))} (${c.desc}). במייל כתוב סכום אחר. זו קנייה נוספת?`]; } }
     const rec = pendRecorded(p); if (rec){ markSeen(rec, p.t.napp, p.t.at, p.t.nid); continue; }
     out.push(p);
   }
@@ -2714,7 +2769,7 @@ function pendHtml(){
       <div class="btns" style="margin-top:6px"><button class="btn p" data-pok="${i}">${p.dup ? 'כן, קנייה נוספת' : 'כן, לרשום'}</button><button class="btn" data-pno="${i}">${p.dup ? 'לא, אותה קנייה' : 'לא, זו לא ' + (p.t.amt > 0 ? 'הכנסה' : 'קנייה')}</button></div></div>`).join('')}</div>`;
 }
 function pendBind(el){
-  el.querySelectorAll('[data-pok]').forEach(b => b.onclick = () => { const p = K.pend.splice(+b.dataset.pok, 1)[0]; if (!p) return; if (p.dup){ K.tx.push(p.t); save(); renderAll(); return toast('נרשמה כקנייה נוספת'); } K.pend = K.pend.filter(q => !pendSame(p, q)); K.tx.push(p.t); nLearn(p.sig, 'yes'); save(); renderAll(); toast('נרשם – הודעות כאלה ייכנסו מעכשיו בלי לשאול'); });
+  el.querySelectorAll('[data-pok]').forEach(b => b.onclick = () => { const p = K.pend.splice(+b.dataset.pok, 1)[0]; if (!p) return; if (p.dup){ p.t.nd = 1; K.tx.push(p.t); save(); renderAll(); return toast('נרשמה כקנייה נוספת'); } K.pend = K.pend.filter(q => !pendSame(p, q)); K.tx.push(p.t); nLearn(p.sig, 'yes'); save(); renderAll(); toast('נרשם – הודעות כאלה ייכנסו מעכשיו בלי לשאול'); });
   el.querySelectorAll('[data-pno]').forEach(b => b.onclick = () => { const p = K.pend.splice(+b.dataset.pno, 1)[0]; if (!p) return; if (p.dup){ const o = K.tx.find(t => t.id === p.dup); if (o) markSeen(o, p.t.napp, p.t.at, p.t.nid); save(); renderAll(); return toast('בסדר, נשארת רשומה פעם אחת'); } K.pend = K.pend.filter(q => q.dup || q.sig !== p.sig); nLearn(p.sig, 'no'); save(); renderAll(); toast('לא נרשם – המערכת למדה להתעלם מהודעות כאלה'); });
 }
 // ===== העוזר החכם: מכיר את כל הנתונים והחישובים, עונה, מציע ומבצע פעולות (באישור) =====
@@ -2936,10 +2991,11 @@ window.kisNativeTick = function(){
     { const lv = (K.nlearn || {})[nSig(n)]; if (lv && lv.anchor){ const la = learnedAmt(all0, lv.anchor); if (la) x.amt = x.amt > 0 ? la : -la; } } // תיקון סכום שהמשתמש לימד
     const src = x.card4 && c4map()[x.card4] || (/מקס|max/i.test(n.title + n.text) ? 'max' : /כאל|cal/i.test(n.title + n.text) ? 'cal' : 'card');
     // אותה קנייה שכבר נרשמה (למשל גם מהארנק וגם ב־SMS) – לא פעמיים
+    const mailApp = MAIL_APP.test(n.pkg || ''); if (mailApp && !((K.nlearn || {})[nSig(n)] || {}).anchor){ const tot = mailTotal(all0); if (tot > Math.abs(x.amt)) x.amt = x.amt > 0 ? tot : -tot; }
     const mt = matchNotif(x, n); if (mt && mt.st === 'dup'){ markSeen(mt.t, notifApp(n.pkg), n.time, n.id); touched = 1; continue; }
     const t = {id: 'm' + uid(), nid: n.id, d: x.d, desc: x.desc, amt: x.amt, src, card4: x.card4 || undefined, manual: true, inBank: false, inCard: true, cat: x.cat, note: 'נרשם אוטומטית מהתראה של ' + notifApp(n.pkg) + ' (בטלפון האנדרואיד)', nraw: ((n.title || '') + ' · ' + (n.text || '')).slice(0, 300), napp: notifApp(n.pkg), at: n.time || now, imp: '', mt: now};
     const ni = instFromText(n.title + ' ' + n.text); if (ni && t.amt < 0) setInst(t, ni);
-    t.nsig = nSig(n); if (MAIL_APP.test(n.pkg || '')){ t.em = 1; const nm = normDesc(n.title || ''); if (nm && nm.length <= 40){ t.desc = nm; t.cat = categorize(nm, t.amt, '', 'card'); } }
+    t.nsig = nSig(n); if (mailApp){ t.em = 1; const nm = normDesc(n.title || ''); if (nm && nm.length <= 40){ t.desc = nm; t.cat = categorize(nm, t.amt, '', 'card'); } }
     if (mt && mt.st === 'ask'){ const o = seenBy(mt.t).map(v => v.at).filter(Boolean).sort()[0]; const q = {t, dup: mt.t.id, sig: nSig(n), txt: all0.slice(0, 1200), reasons: [`כבר רשומה קנייה באותו סכום${o ? (ymd(new Date(o)) === t.d ? ' באותו יום' : ' ב־' + fmtD(ymd(new Date(o)))) + ' בשעה ' + hhmm(o) : ''}${n.time ? `, וההודעה הזאת הגיעה ב־${hhmm(n.time)}` : ''}. זו קנייה נוספת?`]}; K.pend = K.pend || []; if (!K.pend.some(z => pendSame(z, q))){ K.pend.push(q); pendN++; } continue; }
     const why = nLearned(n) === 'yes' ? [] : suspectReasons(x, n);
     if (why.length){ K.pend = K.pend || []; const p = {t, reasons: why, sig: nSig(n), txt: all0.slice(0, 1200)}; if (K.pend.some(q => pendSame(p, q))) continue; K.pend.push(p); pendN++; continue; }
@@ -3639,7 +3695,7 @@ renderHome();
 checkLoanLink();
 setSyncDot(K.sync && K.sync.code ? 'ok' : '');
 whatsNew();
-setTimeout(() => { try { fixCardAsAmount(); } catch(_) {} }, 1200);
+setTimeout(() => { try { fixCardAsAmount(); } catch(_) {} try { if (K && fixBankDup()){ save(); renderAll(); } } catch(_) {} }, 1200);
 setTimeout(() => { if (!document.getElementById('ov')) { if (!subDueModal(subDue()) && !capCheck()) weeklyReport(); } }, 3500);
 setTimeout(() => { try { botTipShow(); } catch(_) {} }, 6000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => { try { botTipShow(); } catch(_) {} }, 1500); });
