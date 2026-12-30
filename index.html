@@ -171,12 +171,16 @@ label.f{display:block;font-size:14px;color:#4a5a6c;margin:12px 0 5px;font-weight
 <div id="busy"><div class="spin"></div><div id="busyTx">רגע...</div></div>
 <script>
 'use strict';
-const VERSION = '11.2';
+const VERSION = '11.3';
 // הודעות מידע שאינן קנייה: יתרה פנויה במסגרת, ניצול מסגרת, חיוב עתידי, קוד אימות וכו'
 // אפליקציות שאינן תשלום (צ'אט, עוזר חכם, דפדפן...) – לא נרשמות כקנייה גם אם מופיע בהן סכום
 const NOT_PAY_APP = /googlequicksearchbox|gemini|bard|chatgpt|openai|anthropic|claude|copilot|perplexity|telegram|whatsapp|chrome|firefox|browser|youtube|facebook|instagram|twitter|discord|signal|thoughtcrime|messenger|outlook|notes|keep|docs|translate/i;
 const NOT_PURCHASE = /לא חויב|לא חויבת|לא אושרה|לא אושר|לא בוצעה|לא בוצע|לא קיבלו|לא התקבל|נדחת|נכשל|בוטלה|בוטל|declined|failed|בקשת תשלום|מבקש(?:ת)? ממך|ממתין לאישור|היתרה הפנויה|יתרה פנויה|נוצלה|ניצול (?:ה)?מסגרת|מסגרת הכרטיס|מסגרת האשראי|חיוב עתידי|סכום החיוב הקרוב|קוד (?:אימות|הזדהות)|סיסמה חד/;
 const WHATSNEW = [
+  'צילום של מסך מקס מעדכן את סכום החיוב הקרוב – באישור שלך, ובלי לרשום קנייה',
+  'תשלומים: התשלומים הבאים נכנסים לבד לתחזית של כל חודש, ובקנייה גדולה המערכת שואלת בכמה תשלומים',
+  'חיוב מקס שיורד מהבנק ב־10 לחודש מזוהה ולא נספר שוב כהוצאה, ואחריו נעשית בדיקה חודשית שאין כפילויות',
+  'תזכורת ב־10 לכל חודש להעלות את הקובץ ממקס',
   'בפירוט ההכנסות רואים באיזה תאריך כל הכנסה קבועה נכנסה, ובהצעות לקבועים אפשר לבחור "לא להציע שוב"',
   'שיפורים ותיקוני באגים',
   'שיבוץ חכם לקטגוריות: עסק שלא מוכר נבדק עם Gemini לפי השם שלו. אם לא בטוח – הוא נכנס ל"לא ידוע" ולא לקטגוריה מנוחשת',
@@ -705,7 +709,7 @@ const AI_PROMPT = `זה מסמך כספי ישראלי: דף חשבון בנק, 
 אם בצילום אין שנה בתאריך – השתמש בשנה האחרונה כך שהתאריך לא יהיה אחרי היום (${new Date().toLocaleDateString('he-IL')}). "היום"/"אתמול" – לפי התאריך של היום.
 אם הצילומים מגיעים ממקורות שונים (למשל בנק וכרטיס), סמן בכל שורה "source" משלה (bank/max/cal/isra/card). התעלם מכפתורים, פרסומות ותפריטים.
 אם התמונות/הקבצים כוללים כמה מסמכים מסוגים שונים (למשל צילום משכנתא + צילום הלוואה + צילום תנועות בנק) – החזר {"documents":[...]} כשכל איבר הוא אחד מהמבנים למעלה עם doc_type משלו. כל הלוואה או מסלול-הלוואה נפרד = איבר loan נפרד; משכנתא עם כמה מסלולים = איבר loan אחד עם tracks.
-אם הצילום מאפליקציה/אתר של חברת אשראי (מקס, כאל, ישראכרט) – source הוא max/cal/isra, ואז אל תמלא balance/frame. במקומם: "card_limit" = מסגרת הכרטיס, "card_used" = סכום שנוצל/לחיוב, "card_next_charge" = תאריך החיוב הקרוב (YYYY-MM-DD), "card4" = 4 ספרות אם מופיעות.
+אם הצילום מאפליקציה/אתר של חברת אשראי (מקס, כאל, ישראכרט) – source הוא max/cal/isra, ואז אל תמלא balance/frame. במקומם: "card_limit" = מסגרת הכרטיס, "card_used" = סכום שנוצל/לחיוב, "card_bill" = הסכום של "החיוב הבא"/"יתרה לחיוב" אם מופיע (זה סיכום ולא עסקה – אל תוסיף אותו ל-rows), "card_next_charge" = תאריך החיוב הקרוב (YYYY-MM-DD), "card4" = 4 ספרות אם מופיעות.
 balance הוא אך ורק יתרת העו"ש ("היתרה שלך" / "יתרה בחשבון") – לא יתרת הלוואה, לא מסגרת, לא "יתרה לניצול" ולא סכום עסקה. frame רק אם כתוב במפורש "מסגרת". אל תמציא תאריך עתידי.
 אם בצילום רואים רק את יתרת החשבון (בלי רשימת תנועות) – החזר doc_type statement עם rows ריק, balance = היתרה (מינוס עם סימן -), frame אם מופיעה מסגרת, ו-balance_date = התאריך שמופיע או היום.`;
 async function filePart(file){
@@ -745,7 +749,7 @@ async function readAiFile(fileOrList){
           if (o.doc_type === 'payslip'){ out.payslips.push(o); continue; }
           if (o.doc_type === 'bill' || o.doc_type === 'standing'){ (out.others = out.others || []).push(o); continue; }
           const st = stmtFrom(o, file);
-          out.tables.push(...st.tables); if (st.bank) out.bank = st.bank; if (st.cardInfo) out.cardInfo = st.cardInfo; if (st.frame) out.frame = st.frame; if (st.balance != null){ out.balance = st.balance; out.balDate = st.balDate; }
+          out.tables.push(...st.tables); if (st.bank) out.bank = st.bank; if (st.cardInfo) out.cardInfo = st.cardInfo; if (st.cardBill) out.cardBill = st.cardBill; if (st.frame) out.frame = st.frame; if (st.balance != null){ out.balance = st.balance; out.balDate = st.balDate; }
         }
         return out;
       } catch(e){ lastErr = e; }
@@ -762,8 +766,9 @@ function stmtFrom(o, file){
         const bn = detectBank((o.bank_name || '') + ' ' + file.name);
         const isCard = src !== 'bank';
         const cardInfo = isCard && (o.card_limit || o.frame) ? {src, card4: String(o.card4 || '').replace(/\D/g, '').slice(-4), limit: Math.abs(parseNum(o.card_limit || o.frame) || 0), used: o.card_used != null ? Math.abs(parseNum(o.card_used) || 0) : null, next: parseDateAny(o.card_next_charge)} : null;
+        const cb = isCard && src !== 'cal' ? Math.abs(+parseNum(o.card_bill) || 0) : 0, cardBill = cb ? {amt: cb, chg: parseDateAny(o.card_next_charge)} : null;
         if (isCard){ o.balance = null; o.frame = null; }
-        return {cardInfo, bank: bn, tables: Object.entries(bySrc).map(([sr, rr]) => ({src: sr, rows: rr, ai: true, bank: sr === 'bank' ? bn : '', title: o.bank_name || ''})), frame: o.frame ? Math.abs(+o.frame) : null, balance: o.balance, balDate: parseDateAny(o.balance_date)};
+        return {cardBill, cardInfo: cardInfo && cardBill && cardInfo.limit < cb ? null : cardInfo, bank: bn, tables: Object.entries(bySrc).map(([sr, rr]) => ({src: sr, rows: rr, ai: true, bank: sr === 'bank' ? bn : '', title: o.bank_name || ''})), frame: o.frame ? Math.abs(+o.frame) : null, balance: o.balance, balDate: parseDateAny(o.balance_date)};
 }
 
 /* ---------- ייבוא ---------- */
@@ -830,7 +835,7 @@ async function processFiles(files){
   const js = [...files].find(f => /\.json$/i.test(f.name) || f.type === 'application/json');
   if (js){ closeModal(); return js.text().then(restoreData); }
   closeModal(); failedFiles = [];
-  const res = [], docs = [], cardInfos = []; let frame = null, balInfo = null;
+  const res = [], docs = [], cardInfos = []; let frame = null, balInfo = null, cardBill = null;
   // צילומי מסך נשלחים יחד (עד 8 בכל פעם) – כי הם בדרך כלל המשך אחד של השני
   const isImg = f => /^image\//.test(f.type) || /\.(png|jpe?g|webp|heic|heif)$/i.test(f.name);
   const imgs = files.filter(isImg), units = files.filter(f => !isImg(f)).map(f => [f]);
@@ -850,6 +855,7 @@ async function processFiles(files){
       for (const o of r.others || []) docs.push({file: fl, [o.doc_type]: o});
       if (u.length > 1) f._label = label;
       if ((r.loan || (r.loans || []).length || (r.payslips || []).length || (r.others || []).length) && !r.tables.length && r.balance == null) continue;
+      if (r.cardBill){ cardBill = r.cardBill; if (!r.tables.length && !(r.cardInfo && r.cardInfo.limit)) continue; }
       if (r.cardInfo && r.cardInfo.limit){ cardInfos.push(r.cardInfo); if (!r.tables.length) continue; }
       if (r.frame) frame = r.frame;
       if (r.balance != null && isFinite(+parseNum(r.balance))){ let bd = r.balDate || ymd(new Date()); if (bd > ymd(new Date())) bd = ymd(new Date()); balInfo = {balance: +parseNum(r.balance), balDate: bd, bank: r.bank || ''}; }
@@ -862,6 +868,7 @@ async function processFiles(files){
   }
   busy(false);
   for (const ci of cardInfos) applyCardInfo(ci);
+  if (cardBill && !res.length && !balInfo && !docs.length){ busy(false); return billOvModal(cardBill); }
   if (cardInfos.length && !res.length && !balInfo && !docs.length) return;
   if (docs.length && !res.length && !balInfo){ reviewDocs(docs); return; }
   if (docs.length) pendingDocs = docs;
@@ -1266,15 +1273,18 @@ function acctsHomeHtml(){
   </div>`;
 }
 function nextBillDate(){ const d = new Date(); return ymd(d.getDate() < 10 ? new Date(d.getFullYear(), d.getMonth(), 10) : new Date(d.getFullYear(), d.getMonth() + 1, 10)); }
-function billOvModal(){
-  const cur = K.billOv && K.billOv.chg === nextBillDate() ? K.billOv.amt : '';
-  modal(`<div class="sb"><h3>סכום החיוב הקרוב בכרטיס</h3>
-    <p style="margin:0 0 10px;line-height:1.6">באפליקציית מקס: "החיובים שלי" ← החודש הבא ← <b>"יתרה לחיוב"</b>. מעתיקים לכאן את הסכום – והתחזית תחשב לפיו (כולל תשלומים מעסקאות קודמות וקניות שלא נקלטו). קניות שיהיו מעכשיו יתווספו לבד.</p>
-    <label class="f">יתרה לחיוב ב־${fmtD(nextBillDate())}</label><input class="in" id="boAmt" inputmode="decimal" value="${cur}" placeholder="למשל 9,109.95">
-    </div><div class="sf"><div class="btns"><button class="btn p" id="boOk">שמירה</button>${cur ? '<button class="btn r" id="boDel">לחזור לחישוב</button>' : ''}<button class="btn" data-close>ביטול</button></div></div>`, ov => {
+function billOvModal(pre){
+  pre = pre && pre.amt ? pre : null;
+  const chg = pre && pre.chg && pre.chg >= ymd(new Date()) ? pre.chg.slice(0, 8) + '10' : nextBillDate(), cur = pre ? pre.amt : K.billOv && K.billOv.chg === chg ? K.billOv.amt : '';
+  const today = ymd(new Date()), wait = K.tx.filter(t => t.src !== 'bank' && isMaxTx(t) && t.manual && t.amt < 0 && dayDiff(today, t.d) <= 3 && chgOf(t) === chg), ws = -wait.reduce((a, t) => a + t.amt, 0);
+  modal(`<div class="sb"><h3>${pre ? 'מצאתי סכום חיוב בצילום' : 'סכום החיוב הקרוב בכרטיס'}</h3>
+    <p style="margin:0 0 10px;line-height:1.6">${pre ? 'זה הסכום שמקס עומדת להוריד. בדקו שהוא נכון ולחצו "שמירה". לא נרשמת קנייה, רק התחזית מתעדכנת.' : 'באפליקציית מקס, במסך הבית: "החיוב הבא". מעתיקים לכאן את הסכום – והתחזית תחשב לפיו. קניות שיהיו מעכשיו יתווספו לבד.'}</p>
+    <label class="f">החיוב ב־${fmtD(chg)}</label><input class="in" id="boAmt" inputmode="decimal" style="direction:ltr" value="${cur}" placeholder="למשל 9,109.95">
+    ${wait.length ? `<label class="row" style="cursor:pointer;align-items:center;margin-top:12px"><input type="checkbox" id="boW" checked style="width:20px;height:20px"><div class="tx2">להוסיף ${money(ws)} של קניות מהימים האחרונים<small>${esc(wait.slice(0, 5).map(t => t.desc + ' ' + money(-t.amt)).join(', '))}${wait.length > 5 ? ' ועוד' : ''}. במקס הן מופיעות כ"אושרו וטרם נקלטו", ובדרך כלל עוד לא בתוך הסכום.</small></div></label>` : ''}
+    </div><div class="sf"><div class="btns"><button class="btn p" id="boOk">שמירה</button>${!pre && cur ? '<button class="btn r" id="boDel">לחזור לחישוב</button>' : ''}<button class="btn" data-close>ביטול</button></div></div>`, ov => {
     ov.querySelector('#boOk').onclick = () => { const v = parseNum(ov.querySelector('#boAmt').value); if (!v || v < 0) return toast('כתוב סכום');
-      const c4 = (K.tx.find(t => t.src === 'max' && t.card4) || {}).card4;
-      K.billOv = {amt: Math.abs(v), chg: nextBillDate(), d: ymd(new Date()), src: 'max', card4: c4, mt: Date.now()}; save(); closeModal(); renderAll(); toast('התחזית עודכנה לפי החיוב במקס'); };
+      const c4 = (K.tx.find(t => t.src === 'max' && t.card4) || {}).card4, w = ov.querySelector('#boW');
+      K.billOv = {amt: Math.round((Math.abs(v) + (w && w.checked ? ws : 0)) * 100) / 100, chg, d: today, src: 'max', card4: c4, mt: Date.now()}; save(); closeModal(); renderAll(); toast('התחזית עודכנה לפי החיוב במקס: ' + money(K.billOv.amt)); };
     const dl = ov.querySelector('#boDel'); if (dl) dl.onclick = () => { K.billOv = {amt: 0, mt: Date.now()}; save(); closeModal(); renderAll(); };
   });
 }
@@ -1583,7 +1593,8 @@ function maaserToast(inc){ if (K.prof.maaser && inc > 0) setTimeout(() => toast(
 function liveTx(){ return K.tx; }
 function cardDetailMonths(){
   // חודשים (לפי תאריך חיוב/עסקה) שיש בהם פירוט מכרטיס – כדי לא לספור פעמיים את החיוב בבנק
-  const s = new Set(); s.cov = {};
+  const s = new Set(); s.cov = {}; s.bills = {};
+  for (const t of K.tx) if (t.src !== 'bank' && t.amt < 0 && isMaxTx(t)){ const k = 'max|' + ymOf(chgOf(t)); s.bills[k] = (s.bills[k] || 0) - t.amt; }
   for (const t of K.tx) if (t.src !== 'bank' && t.src !== 'other' && !t.manual){ const iss = t.src === 'card' ? '*' : t.src; const d = t.chg || t.d; s.add(iss + '|' + ymOf(d)); s.add('*|' + ymOf(d)); s.add(iss + '|' + ymOf(t.d));
     // טווח התאריכים המדויק שהפירוט מכסה
     const c = s.cov[iss] = s.cov[iss] || {dMin: t.d, dMax: t.d, cMin: null, cMax: null}; const od = t.od || t.d;
@@ -1594,7 +1605,8 @@ function cardDetailMonths(){
 function dayDiff(a, b){ return Math.round((new Date(a) - new Date(b)) / 864e5); }
 function isSpend(t, cdm){
   if (t.amt >= 0) return false;
-  if (t.cat === 'save') return false;
+  if (t.cat === 'save' || t.bill || t.billQ) return false;
+  if (t.cat === 'cardpay' && !isDebLine(t) && ((cdm.bills || {})[(cardIssuer(t.desc) || '*') + '|' + ymOf(t.d)] || 0) >= 0.5 * -t.amt) return false; // הקניות עצמן כבר רשומות (גם מהודעות)
   if (t.cat === 'cardpay' || isDebLine(t)){ // שורת דביט בבנק: אם יש פירוט מהכרטיס היא כבר נספרה שם, בכל קטגוריה שהיא
     const iss = cardIssuer(t.desc) || '*', ym = ymOf(t.d), c = cdm.cov && cdm.cov[iss];
     if (c){
@@ -1629,6 +1641,8 @@ function monthStats(key){
   }
   for (const c in byCat) if (byCat[c] <= 0.5) delete byCat[c];
   let est = false;
+  // תחילת מחזור: עוד לא הגיעה תנועה מהבנק, אבל הבנק מחובר. לא מנחשים שהקבועות כבר ירדו (הן נספרות ב"עוד יירד")
+  if (!hasBank && key === nowKey() && K.tx.some(t => t.src === 'bank')) hasBank = true;
   if (!hasBank){
     // בלי דף בנק: ההכנסות וההוצאות הקבועות (שכירות, חשבונות…) לפי השאלון – משוער
     const fx = fixedTotals(); inc = fx.inc;
@@ -1652,13 +1666,19 @@ function fixedTotals(){
 function installments(){
   // עסקאות בתשלומים שעוד לא נגמרו – לפי העסקה האחרונה של כל רכישה
   const by = {};
-  for (const t of K.tx) if (t.inst && t.amt < 0){ const k = mkey(t.desc) + '|' + t.inst[1] + '|' + Math.round(t.amt / 10); if (!by[k] || by[k].inst[0] < t.inst[0]) by[k] = t; }
+  for (const t of K.tx) if (t.inst && t.amt < 0){ const k = mkey(t.desc) + '|' + t.inst[1] + '|' + (t.od || (t.inst[0] === 1 ? t.d : 'a' + Math.round(t.amt / 10))); if (!by[k] || by[k].inst[0] < t.inst[0]) by[k] = t; }
   const now = ymOf(ymd(new Date()));
   return Object.values(by).map(t => {
     const left = t.inst[1] - t.inst[0];
     const lastYm = shiftKey(ymOf(t.chg || t.d), left);
     return {t, left, per: -t.amt, total: left * -t.amt, end: lastYm};
   }).filter(x => x.left > 0 && x.end >= now).sort((a, b) => b.total - a.total);
+}
+// התשלומים הבאים שעוד לא רשומים, עם תאריך החיוב של כל אחד
+function instDue(){
+  const out = [];
+  for (const x of installments()){ const c0 = chgOf(x.t), dd = +c0.slice(8), c = dd >= 9 && dd <= 14 ? c0.slice(0, 8) + '10' : c0; for (let n = 1; n <= x.left; n++) out.push({t: x.t, n: x.t.inst[0] + n, of: x.t.inst[1], due: addMonth(c, n), amt: x.per}); }
+  return out;
 }
 // ===== מנויים: תזכורת כמה ימים לפני החיוב הבא, כדי להחליט אם להמשיך או לבטל =====
 const SUBCATS = ['subs', 'comm'];
@@ -1720,7 +1740,7 @@ function recurring(){
 }
 
 /* ---------- מסך הבית ---------- */
-let curView = 'home', curKey = null; const openFx = {};
+let curView = 'home', curKey = null, homeNow = ''; const openFx = {};
 function nowKey(){ return cycleOf(ymd(new Date())); }
 function show(v, fromPop){
   if (v === 'imp'){ openImport(); return; }
@@ -1958,8 +1978,9 @@ function cashOutlook(key){
   const plan = fixPlan(key, ov), sumSt = s => plan.filter(x => x.st === s).reduce((a, x) => a + x.amt, 0);
   const nonLoan = sumSt('bank'), cardFix = sumSt('card'), loanLeft = leftPicture(key).loanLeft;
   const fixLeft = nonLoan + loanLeft; // רק מה שיורד ישר מהבנק
-  const end = bal + frame + manualBank + cards + incToCome - fixLeft - cardFix;
-  return {bal, frame, balDate, cards, cardsBill, cardsNext, ov, ovAdj, ovPart, manualBank, incToCome, incList, extraInc, fixLeft, nonLoan, cardFix, plan, loanLeft, now: bal + frame + manualBank + cards, end};
+  const instFix = instDue().filter(x => x.due > balDate && x.due <= endS && !(ov && x.due === ov.chg && isOv(x.t))).reduce((a, x) => a + x.amt, 0); // תשלומים מעסקאות קודמות שעוד לא רשומים
+  const end = bal + frame + manualBank + cards + incToCome - fixLeft - cardFix - instFix;
+  return {bal, frame, balDate, cards, cardsBill, cardsNext, ov, ovAdj, ovPart, manualBank, incToCome, incList, extraInc, fixLeft, nonLoan, cardFix, instFix, plan, loanLeft, now: bal + frame + manualBank + cards, end};
 }
 // ממוצע ההכנסות שנכנסו בפועל ב־3 החודשים המלאים האחרונים (בלי העברות/ביט חד־פעמיים)
 function incHistory(key){
@@ -1988,7 +2009,7 @@ function budgetFor(key){
   // הוצאות קבועות שעוד לא ירדו = קבועות פחות מה שזוהה כקבוע
   const fixedLeft = actual ? 0 : leftPicture(key).all;
   const varSpent = st.spend;
-  const instNext = isNow ? installments().filter(x => x.end >= key).reduce((s, x) => s + 0, 0) : 0;
+  const cr = cycleRange(key), instNext = isNow ? instDue().filter(x => x.due >= ymd(cr.s) && x.due <= ymd(cr.e)).reduce((s, x) => s + x.amt, 0) : 0;
   const avail = income - fx.out - save;               // כמה מותר להוציא על משתנות (לפני שהוצא)
   const left = income - save - fixedLeft - varSpent - instNext;
   const r = cycleRange(key), today = new Date(); today.setHours(0, 0, 0, 0);
@@ -2021,7 +2042,7 @@ function capAlert(){
   const P = spendPlan(); if (!P.co && !P.manual) return null;
   if (P.rem > cs.warn[0]) return null;
   return P.rem <= 0
-    ? ['b', `עברת את תקרת ההוצאות עד ${P.endLbl} ב־${money(-P.rem)}.`, P.manual ? 'כל הוצאה נוספת מעמיקה את החריגה.' : 'עם ההוצאות האלה החשבון יעבור את המסגרת עד סוף החודש – רק הכרחי, או הפקדה.', 'plan']
+    ? ['b', P.spent < 1 ? `לפי התחזית יחסרו ${money(-P.rem)} עד ${P.endLbl}.` : `עברת את תקרת ההוצאות עד ${P.endLbl} ב־${money(-P.rem)}.`, P.manual ? 'כל הוצאה נוספת מעמיקה את החריגה.' : 'עם ההוצאות האלה החשבון יעבור את המסגרת עד סוף החודש – רק הכרחי, או הפקדה.', 'plan']
     : ['w', `נשארו רק ${money(P.rem)} עד תקרת ההוצאות של החודש (${money(P.cap)}).`, `עד ${P.endLbl} – כדאי לצמצם לדברים ההכרחיים.`, 'plan'];
 }
 // התראה כשחוצים סף (1,000 / 500 / עברת) – פעם אחת לכל סף בכל חודש
@@ -2034,8 +2055,8 @@ function capCheck(){
     if (lv > st.lvl && !document.getElementById('ov')){
       st.lvl = lv; localStorage.setItem('kis_capf', JSON.stringify(st));
       const over = P.rem <= 0;
-      modal(`<div class="sb"><h3>${over ? 'עברת את תקרת ההוצאות' : 'מתקרבים לתקרה'}</h3>
-        <div class="tip ${over ? 'w' : ''}" style="font-size:17px;line-height:1.6">${over ? `ההוצאות החודש עברו את התקרה ב־<b>${money(-P.rem)}</b>.` : `נשארו <b>${money(P.rem)}</b> עד התקרה של החודש.`}<br>תקרה עד ${P.endLbl}: ${money(Math.max(0, P.cap))} · הוצאת עד עכשיו: ${money(P.spent)}</div>
+      modal(`<div class="sb"><h3>${over ? (P.spent < 1 ? 'החודש צפוי להיות צפוף' : 'עברת את תקרת ההוצאות') : 'מתקרבים לתקרה'}</h3>
+        <div class="tip ${over ? 'w' : ''}" style="font-size:17px;line-height:1.6">${over ? (P.spent < 1 ? `עוד לא הוצאת כלום, אבל אחרי הקבועות והחיובים שכבר ידועים יחסרו <b>${money(-P.rem)}</b>.` : `ההוצאות החודש עברו את התקרה ב־<b>${money(-P.rem)}</b>.`) : `נשארו <b>${money(P.rem)}</b> עד התקרה של החודש.`}<br>תקרה עד ${P.endLbl}: ${money(Math.max(0, P.cap))} · הוצאת עד עכשיו: ${money(P.spent)}</div>
         <small style="color:#6a7a8c;line-height:1.6;display:block">${over ? 'כדי לא להיכנס לחריגה במסגרת – רק קניות הכרחיות עד ההכנסה הבאה, או הפקדה לחשבון.' : `נשארו ${P.daysLeft} ימים עד ${P.endLbl} – בערך ${money(Math.max(0, P.rem) / Math.max(1, P.daysLeft))} ליום.`}</small>
         </div><div class="sf"><div class="btns"><button class="btn" data-close>הבנתי</button><button class="btn p" id="cpRep" style="flex:2">לדוח המלא</button></div></div>`, ov => { ov.querySelector('#cpRep').onclick = () => { closeModal(); planReport(); }; });
       return true;
@@ -2133,7 +2154,8 @@ function alertsFor(key){
 }
 function renderHome(){
   const el = $('#v-home');
-  if (!curKey) curKey = monthsWithData().includes(nowKey()) || !K.tx.length ? nowKey() : monthsWithData().pop();
+  if (curKey && curKey === homeNow && homeNow !== nowKey()) curKey = null; homeNow = nowKey(); // התחיל מחזור חדש כשהאפליקציה פתוחה
+  if (!curKey){ const lm = monthsWithData().pop(); curKey = !lm || lm >= shiftKey(nowKey(), -1) ? nowKey() : lm; }
   const fx = fixedTotals();
   const needSetup = !K.tx.length || !K.prof.done;
   const steps = `<div class="card"><h3>מתחילים – 3 צעדים</h3><div class="steps">
@@ -2158,7 +2180,7 @@ function renderHome(){
   const endLbl = (() => { const e = b.r.e; return `${e.getDate()}/${e.getMonth() + 1}`; })();
   el.innerHTML = `
     <div class="mnav"><button id="mPrev">${ICON.prev}</button><b>${b.r.label}</b><button id="mNext"${curKey >= nowKey() ? ' disabled style="opacity:.35"' : ''}>${ICON.next}</button></div>
-    ${searchBox()}${b.isNow ? quickBox() : ''}${b.isNow ? incAskHtml() + gapAskHtml() + pairHtml() + pendHtml() : ''}${b.isNow ? recentBox() : ''}
+    ${searchBox()}${b.isNow ? quickBox() : ''}${b.isNow ? incAskHtml() + gapAskHtml() + billAskHtml() + instAskHtml() + pairHtml() + monthlyHtml() + pendHtml() : ''}${b.isNow ? recentBox() : ''}
     <div class="hero">
       <div class="lbl">${b.isNow ? (L >= 0 ? `מותר לבזבז עד ${endLbl}` : bankLimits ? `חסר כדי לסיים את החודש (${endLbl}) בלי חריגה` : 'חריגה מהתקציב החודש') : (b.left >= 0 ? 'נשאר בסוף החודש' : 'גירעון בחודש הזה')}</div>
       <div class="big${L < 0 ? ' neg' : ''}">${b.isNow && L < 0 && bankLimits ? money(-L) : money(L)}</div>
@@ -2207,6 +2229,7 @@ function bindHome(el){
       <div class="kv"><span>ועוד הכנסות שעוד ייכנסו החודש${co.incList.length ? ` (${co.incList.map(f => esc(f.name)).join(', ')})` : ''}</span><span class="pos">${money(co.incToCome)}</span></div>
       ${co.loanLeft ? `<div class="kv"><span>פחות משכנתא והלוואות שעוד ירדו מהבנק</span><span class="neg">${money(-co.loanLeft)}</span></div>` : ''}
       <div class="kv" id="hcFix" style="cursor:pointer"><span>פחות הוצאות קבועות שעוד ירדו ישר מהבנק <span style="color:#2f6fa3;font-weight:700">(לרשימה ›)</span></span><span class="neg">${money(-co.nonLoan)}</span></div>
+      ${co.instFix ? `<div class="kv"><span>פחות תשלומים מעסקאות קודמות</span><span class="neg">${money(-co.instFix)}</span></div>` : ''}
       ${co.cardFix ? `<div class="kv"><span>פחות קבועות בכרטיס שעוד ייכנסו לחיוב הקרוב</span><span class="neg">${money(-co.cardFix)}</span></div>` : ''}
       <div class="kv" style="border-top:2px solid #e3e9f0;margin-top:6px;padding-top:10px"><span><b>צפוי בסוף החודש (מעל/מתחת למסגרת)</b></span><span class="${co.end < 0 ? 'neg' : 'pos'}"><b>${money(co.end)}</b></span></div>
       ${co.bal < 0 && +K.goal.minusCut ? `<div class="kv"><span>פחות יעד הקטנת המינוס החודש</span><span>${money(-K.goal.minusCut)}</span></div><div class="kv" style="font-weight:700"><span>${co.end - K.goal.minusCut >= 0 ? 'מותר לבזבז' : 'חסר'}</span><span class="${co.end - K.goal.minusCut < 0 ? 'neg' : 'pos'}">${money(Math.abs(co.end - K.goal.minusCut))}</span></div>` : ''}
@@ -2230,7 +2253,7 @@ function bindHome(el){
   const rb = el.querySelector('#recBox'); if (rb) rb.addEventListener('toggle', () => { try { localStorage.setItem('kis_recOpen', rb.open ? '1' : '0'); } catch(_) {} const c = rb.querySelector('.recChev'); if (c) c.style.transform = rb.open ? 'rotate(180deg)' : ''; });
   const hs = el.querySelector('#hSearch'); if (hs){ const go = () => { const v = hs.value.trim(); if (!v) return; txFilter = {cat: '', key: 'all', q: v, src: ''}; show('tx'); }; hs.onkeydown = e => { if (e.key === 'Enter'){ e.preventDefault(); go(); } }; hs.onchange = go; }
   const qh = el.querySelector('#quHome'); if (qh) qh.onclick = quickUpdate;
-  const bo = el.querySelector('#billOvBtn'); if (bo) bo.onclick = billOvModal;
+  const bo = el.querySelector('#billOvBtn'); if (bo) bo.onclick = () => billOvModal();
   const p = el.querySelector('#mPrev'), n = el.querySelector('#mNext');
   if (p) p.onclick = () => { curKey = shiftKey(curKey, -1); renderHome(); };
   if (n) n.onclick = () => { if (curKey < nowKey()){ curKey = shiftKey(curKey, 1); renderHome(); } };
@@ -2238,7 +2261,7 @@ function bindHome(el){
   el.querySelectorAll('[data-acct]').forEach(r => r.onclick = () => editAcct(r.dataset.acct));
   el.querySelectorAll('[data-cat]').forEach(r => r.onclick = () => { txFilter = {cat: r.dataset.cat, key: curKey, q: ''}; show('tx'); });
   el.querySelectorAll('[data-stat]').forEach(d => d.onclick = () => statDetail(d.dataset.stat, curKey));
-  pendBind(el); incAskBind(el); gapBind(el); pairBind(el);
+  pendBind(el); incAskBind(el); gapBind(el); pairBind(el); askBind(el);
   const sdc = el.querySelector('#subDueCard'); if (sdc) sdc.onclick = () => subDueModal(subDue());
   el.querySelectorAll('[data-al]').forEach(d => d.onclick = () => { const a = d.dataset.al;
     if (a === 'bank'){ const h = el.querySelector('#heroCalc'); if (h) h.click(); }
@@ -2386,8 +2409,8 @@ function replaceManual(fresh){
   const man = K.tx.filter(t => t.manual && (t.inBank || t.inCard)); if (!man.length) return 0;
   let n = 0;
   for (const f of fresh){
-    const i = man.findIndex(m => ((f.src === 'bank') ? m.inBank && (m.acct || 'main') === (f.acct || 'main') : m.inCard) && ((Math.abs(m.amt - f.amt) < 0.01 && Math.abs(new Date(m.d) - new Date(f.d)) <= 4 * 864e5) || (f.src === 'bank' && balIncSame(m, f))));
-    if (i >= 0){ const m = man.splice(i, 1)[0]; K.tx = K.tx.filter(t => t !== m); K.tomb[m.id] = Date.now(); if (m.cat !== 'incother' && m.cat !== 'other') f.cat = m.cat; if (f.src === 'bank' && isGenericDesc(f.desc) && !isGenericDesc(m.desc)) f.mn = m.desc; n++; } }
+    const i = man.findIndex(m => ((f.src === 'bank') ? m.inBank && (m.acct || 'main') === (f.acct || 'main') : m.inCard) && ((Math.abs(m.amt - f.amt) < 0.01 && Math.abs(new Date(m.d) - new Date(f.d)) <= 4 * 864e5) || (f.src === 'bank' && balIncSame(m, f)) || (f.src !== 'bank' && f.inst && m.inst && f.inst[0] === 1 && f.inst[1] === m.inst[1] && Math.abs(dayDiff(f.od || f.d, m.d)) <= 4 && f.amt / m.amt > 0.8 && f.amt / m.amt < 1.25 && sameShop(f.desc, m.desc))));
+    if (i >= 0){ const m = man.splice(i, 1)[0]; K.tx = K.tx.filter(t => t !== m); K.tomb[m.id] = Date.now(); if (m.cat !== 'incother' && m.cat !== 'other') f.cat = m.cat; if (f.src === 'bank' && isGenericDesc(f.desc) && !isGenericDesc(m.desc)) f.mn = m.desc; if (m.bill){ f.bill = 1; f.cat = 'cardpay'; delete f.mn; } n++; } }
   // דף הבנק מכסה את התאריך: רישום משוער מהבדיקה העצמית כבר לא נחוץ, השורות האמיתיות נכנסו
   const bd = fresh.filter(f => f.src === 'bank' && (f.acct || 'main') === 'main').map(f => f.d).sort();
   if (bd.length) for (const m of man.filter(m => m.gapTx && m.d >= bd[0] && m.d < bd[bd.length - 1])){ K.tx = K.tx.filter(t => t !== m); K.tomb[m.id] = Date.now(); n++; }
@@ -2453,7 +2476,8 @@ async function qParseAI(text, parts){
   const key = aiKey(); if (!key) return null;
   const prompt = parts ? `בתמונה צילום מסך של קנייה או תשלום (Google Wallet, אפליקציית מקס/כאל, ביט, הודעת SMS, קבלה). היום ${ymd(new Date())}.
 החזר JSON בלבד: {"items":[{"date":"YYYY-MM-DD","desc":"שם בית העסק","amount":מספר חיובי,"type":"out|in","pay":"cash|card|bank","card4":"4 ספרות אחרונות של הכרטיס אם מופיעות"}]}
-רק עסקאות שרואים בבירור. תשלום בארנק/בכרטיס = card. ביט/העברה = bank. קבלה בלי פרטי כרטיס = cash. החזר/זיכוי = in. בלי תאריך = היום. אם אין קנייה בתמונה – items ריק.` : `המשתמש כתב בעברית תנועות כסף מהירות. היום ${ymd(new Date())} (יום ${HEB_DAYS[new Date().getDay()]}).
+רק עסקאות שרואים בבירור. תשלום בארנק/בכרטיס = card. ביט/העברה = bank. קבלה בלי פרטי כרטיס = cash. החזר/זיכוי = in. בלי תאריך = היום. אם אין קנייה בתמונה – items ריק.
+חשוב: אם זה מסך סיכום של חברת אשראי (מקס/כאל) שמראה "החיוב הבא", "יתרה לחיוב" או "סך החיוב" – זה לא קנייה. אל תכניס אותו ל-items, אלא הוסף שדה "bill":{"amount":סכום החיוב הקרוב,"date":"YYYY-MM-DD תאריך החיוב","issuer":"max|cal"}.` : `המשתמש כתב בעברית תנועות כסף מהירות. היום ${ymd(new Date())} (יום ${HEB_DAYS[new Date().getDay()]}).
 החזר JSON בלבד: {"items":[{"date":"YYYY-MM-DD","desc":"שם החנות או מה נקנה","amount":מספר חיובי,"type":"out|in","pay":"cash|card|bank"}]}
 "אתמול", "שלשום", "ביום שלישי" – לפי התאריך של היום. בלי תאריך = היום. בלי אמצעי תשלום = card. הכנסה/הפקדה/קיבלתי = in.
 הטקסט: """${text}"""`;
@@ -2463,8 +2487,9 @@ async function qParseAI(text, parts){
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {method: 'POST', signal: ac.signal, headers: {'Content-Type': 'application/json'}, body: JSON.stringify({contents: [{parts: [{text: prompt}, ...(parts || [])]}], generationConfig: {responseMimeType: 'application/json', temperature: 0.1}})}).finally(() => clearTimeout(tm));
       const j = await r.json(); if (j.error) continue;
       const o = JSON.parse(j.candidates[0].content.parts.map(p => p.text || '').join(''));
-      return (o.items || []).map(x => { const a = Math.abs(+parseNum(x.amount) || 0), amount = x.type === 'in' ? a : -a, pay = ['cash','card','bank'].includes(x.pay) ? x.pay : 'card';
-        return {desc: normDesc(x.desc) || (x.type === 'in' ? 'הכנסה' : 'הוצאה'), amt: amount, d: parseDateAny(x.date) || ymd(new Date()), pay, card4: String(x.card4 || '').replace(/\D/g, '').slice(-4) || undefined, cat: categorize(x.desc || '', amount, '', pay === 'bank' ? 'bank' : 'card'), raw: ''}; }).filter(x => x.amt);
+      const bill = parts && o.bill && Math.abs(+parseNum(o.bill.amount) || 0) > 0 ? {amt: Math.abs(+parseNum(o.bill.amount)), chg: parseDateAny(o.bill.date), issuer: o.bill.issuer} : null;
+      const L = (o.items || []).map(x => { const a = Math.abs(+parseNum(x.amount) || 0), amount = x.type === 'in' ? a : -a, pay = ['cash','card','bank'].includes(x.pay) ? x.pay : 'card';
+        return {desc: normDesc(x.desc) || (x.type === 'in' ? 'הכנסה' : 'הוצאה'), amt: amount, d: parseDateAny(x.date) || ymd(new Date()), pay, card4: String(x.card4 || '').replace(/\D/g, '').slice(-4) || undefined, cat: categorize(x.desc || '', amount, '', pay === 'bank' ? 'bank' : 'card'), raw: ''}; }).filter(x => x.amt); if (bill){ L.bill = bill; return Object.assign(L.filter(x => Math.abs(Math.abs(x.amt) - bill.amt) > 0.01), {bill}); } return L;
     } catch(_) {}
   }
   return null;
@@ -2587,11 +2612,23 @@ function cardOfBank(x, used){
 function toBankTx(t, x){ t.src = 'bank'; t.inBank = true; t.inCard = true; t.noBal = true; t.amt = x.amt; delete t.chg; t.mt = Date.now(); }
 // "תנועה בבנק" בלי שם שמתאימה בדיוק להוצאה/הכנסה קבועה או להלוואה שעוד לא נרשמה החודש – מקבלת את השם שלה
 function nameBankTx(t){
-  if (t.desc !== 'תנועה בבנק' || txCycle(t) !== nowKey()) return false; const a = Math.abs(t.amt), near = v => v > 0 && Math.abs(v - a) <= Math.max(0.5, 0.005 * v); let c = [];
-  if (t.amt < 0){ for (const p of fixPlan(nowKey())) if (p.st === 'bank' && near(p.amt)) c.push({n: p.f.name, m: p.f.match, cat: p.f.cat}); if (leftPicture(nowKey()).loanLeft > 1) for (const l of K.loans || []) if (near(myMonthly(l))) c.push({n: l.name || 'הלוואה', cat: 'loan'}); }
-  else for (const f of K.fixed) if (f.type === 'in' && !f.cash && near(+f.amount) && !K.tx.some(z => z !== t && z.amt > 0 && txCycle(z) === nowKey() && fmatch(z.desc, f.match || mkey(f.name).split(' ')[0]))) c.push({n: f.name, m: f.match || mkey(f.name).split(' ')[0]});
-  if (c.length !== 1) return false;
+  const NK = txCycle(t); if (t.desc !== 'תנועה בבנק' || dayDiff(ymd(new Date()), t.d) > 40) return false; const a = Math.abs(t.amt), near = v => v > 0 && Math.abs(v - a) <= Math.max(0.5, 0.005 * v); let c = [];
+  if (t.amt < 0){ for (const p of fixPlan(NK)) if (p.st === 'bank' && near(p.amt)) c.push({n: p.f.name, m: p.f.match, cat: p.f.cat}); if (leftPicture(NK).loanLeft > 1) for (const l of K.loans || []) if (near(myMonthly(l))) c.push({n: l.name || 'הלוואה', cat: 'loan'}); }
+  else for (const f of K.fixed) if (f.type === 'in' && !f.cash && near(+f.amount) && !K.tx.some(z => z !== t && z.amt > 0 && txCycle(z) === NK && fmatch(z.desc, f.match || mkey(f.name).split(' ')[0]))) c.push({n: f.name, m: f.match || mkey(f.name).split(' ')[0]});
+  if (c.length !== 1) return t.amt < 0 && !c.length ? billBankTx(t) : false;
   t.desc = !c[0].m || fmatch(c[0].n, c[0].m) ? c[0].n : c[0].n + ' ' + c[0].m; if (t.cat === 'other' || t.cat === 'incother') t.cat = c[0].cat || categorize(t.desc, t.amt, '', 'bank'); t.mt = Date.now(); return true;
+}
+// ===== חיוב הכרטיס ב־10 לחודש: זה תשלום על קניות שכבר נרשמו, לא הוצאה חדשה =====
+function chgOf(t){ return t.chg || estChg(t); }
+function maxBillTxs(ym){ return K.tx.filter(t => t.src !== 'bank' && isMaxTx(t) && t.cat !== 'internal' && ymOf(chgOf(t)) === ym); }
+function maxBillSum(ym){ return -maxBillTxs(ym).reduce((a, t) => a + t.amt, 0) + instDue().filter(x => ymOf(x.due) === ym).reduce((a, x) => a + x.amt, 0); }
+function expBill(ym){ return K.billOv && K.billOv.amt > 0 && ymOf(K.billOv.chg || '') === ym ? K.billOv.amt : maxBillSum(ym); }
+function billBankTx(t){
+  const day = +t.d.slice(8), a = Math.abs(t.amt); if (t.nb || t.amt >= 0 || day < 9 || day > 15 || a < 500) return false;
+  const ym = ymOf(t.d), e = expBill(ym); if (K.tx.some(x => x !== t && x.bill && ymOf(x.d) === ym)) return false;
+  if (e > 300 && Math.abs(a - e) <= 0.2 * e){ t.bill = 1; t.desc = 'חיוב כרטיס מקס'; }
+  else if (a >= 1500 && a >= 0.4 * e) t.billQ = 1; else return false;
+  t.cat = 'cardpay'; t.mt = Date.now(); return true;
 }
 function addBankTxs(list){
   let n = 0; const now = Date.now(), used = new Set();
@@ -2629,6 +2666,53 @@ function pairFuel(){
   for (const c of K.tx){ if (!(c.manual && c.inCard && c.src !== 'bank' && c.cat === 'fuel' && c.amt < 0 && !c.nd && !c.inst && !isMaxTx(c) && dayDiff(ymd(new Date()), c.d) <= 20)) continue;
     const b = K.tx.find(t => t.src === 'bank' && t.manual && t.desc === 'תנועה בבנק' && t.amt < 0 && dayDiff(t.d, c.d) >= 0 && dayDiff(t.d, c.d) <= 3 && t.amt / c.amt > 0.4 && t.amt / c.amt < 2); if (b) return {b, c}; }
   return null;
+}
+const ASK_ST = 'border:1.5px solid #f0c27a;background:#fffaf0', ASK_SM = 'display:block;color:#8a6d2b;margin:-4px 0 10px;line-height:1.55';
+function lsGet(k){ try { return JSON.parse(localStorage.getItem(k) || '{}'); } catch(_) { return {}; } }
+function lsSet(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(_) {} }
+// ירידה גדולה סביב ה־10 שלא דומה לחיוב הצפוי
+function billAskHtml(){
+  const t = K.tx.find(x => x.billQ); if (!t) return '';
+  return `<div class="card" id="billAsk" style="${ASK_ST}"><h3>ירדו ${money(-t.amt)} – זה החיוב של מקס?</h3><small style="${ASK_SM}">אם כן, זה תשלום על קניות שכבר רשומות, ולכן הוא לא ייספר שוב כהוצאה.</small>
+    <div class="btns"><button class="btn p" id="bqY">כן, חיוב מקס</button><button class="btn" id="bqN">לא, משהו אחר</button></div></div>`;
+}
+// קנייה גדולה באשראי: בהודעה לא תמיד כתוב בכמה תשלומים
+function instAskTx(){ const now = ymd(new Date()); return K.tx.find(t => t.manual && t.nid && t.src !== 'bank' && t.amt <= -1000 && !t.inst && !t.iq && dayDiff(now, t.d) <= 14 && !debitIssuers().has(t.src)); }
+function instAskHtml(){
+  const t = instAskTx(); if (!t) return '';
+  return `<div class="card" id="instAsk" style="${ASK_ST}"><h3>בכמה תשלומים?</h3><small style="${ASK_SM}"><b>${esc(t.desc)}</b> · ${fmtD(t.d)} · ${money(-t.amt)}. בהודעה לא כתוב מספר התשלומים.</small>
+    <div class="btns"><select class="in" id="iaN" style="flex:1">${Array.from({length: 36}, (_, i) => i + 1).map(n => `<option value="${n}">${n === 1 ? 'תשלום אחד' : n + ' תשלומים'}</option>`).join('')}</select><button class="btn p" id="iaGo" style="flex:1">שמירה</button></div></div>`;
+}
+// בדיקה חודשית: מה שרשום במקס מול מה שבאמת ירד מהבנק
+function billCheck(){
+  const today = ymd(new Date()), b = K.tx.filter(t => t.src === 'bank' && t.amt < 0 && (t.bill || (t.cat === 'cardpay' && cardIssuer(t.desc) === 'max')) && dayDiff(today, t.d) >= 0 && dayDiff(today, t.d) <= 25).sort((a, c) => a.d < c.d ? 1 : -1)[0];
+  if (!b) return null; const ym = ymOf(b.d), paid = -K.tx.filter(t => t.src === 'bank' && ymOf(t.d) === ym && (t.bill || (t.cat === 'cardpay' && cardIssuer(t.desc) === 'max'))).reduce((a, t) => a + t.amt, 0), L = maxBillTxs(ym), reg = maxBillSum(ym);
+  const sus = [];
+  for (const m of L.filter(t => t.manual)) if (!sus.some(z => z.b === m)){ const o = L.find(t => t !== m && !sus.some(z => z.b === t) && t.amt < 0 && m.amt < 0 && (sameAmt(t, Math.abs(m.amt)) ? Math.abs(dayDiff(t.od || t.d, m.d)) <= 5 : Math.abs(dayDiff(t.od || t.d, m.d)) <= 3 && t.amt / m.amt > 0.7 && t.amt / m.amt < 1.45 && sameShop(t.desc, m.desc) && (isEm(t) || isEm(m)))); if (o) sus.push({a: o, b: m}); }
+  return {ym, paid, reg, diff: Math.round(reg - paid), sus: sus.slice(0, 6)};
+}
+function maxFileDone(ym){ return (K.imports || []).some(i => String(i.src || '').includes('max') && i.date >= ym + '-10' && ymOf(i.date) === ym); }
+function maxDue(){ const n = new Date(), ym = ymOf(ymd(n)), o = lsGet('kis_maxrem'); if (n.getDate() < 10 || n.getDate() > 27 || maxFileDone(ym) || o.skip === ym || (o.till && o.till > ymd(n))) return ''; return ym; }
+function monthlyHtml(){
+  const c = billCheck(), ym = maxDue(), ack = lsGet('kis_billck'); let h = '';
+  if (c && c.diff > Math.max(100, 0.02 * c.paid) && ack[c.ym] !== c.diff) h += `<div class="card" id="bckCard" style="${ASK_ST}"><h3>בדיקה חודשית: אולי יש כפילות</h3><small style="${ASK_SM}">ממקס ירדו ${money(c.paid)}, אבל רשומות אצלי קניות ב־${money(c.reg)}. כלומר ${money(c.diff)} יותר.</small>
+    ${c.sus.length ? c.sus.map((x, i) => `<div style="border-top:1px solid #f0e2c4;padding:8px 0;font-size:14.5px">${esc(x.a.desc)} ${money(-x.a.amt)} · ${fmtD(x.a.d)}<br>${esc(x.b.desc)} ${money(-x.b.amt)} · ${fmtD(x.b.d)}<button class="btn r" data-bdel="${esc(x.b.id)}" style="display:block;margin-top:6px;padding:6px 12px;min-height:0">זו אותה קנייה, למחוק את השנייה</button></div>`).join('') : '<p style="margin:0 0 8px;font-size:14.5px">לא מצאתי שתי קניות דומות. העלאת הקובץ ממקס תראה מה מיותר.</p>'}
+    <div class="btns" style="margin-top:8px"><button class="btn" id="bckOk">בדקתי, הכול תקין</button></div></div>`;
+  if (ym) h += `<div class="card" id="maxRem" style="${ASK_ST}"><h3>הגיע הזמן להעלות את הקובץ ממקס</h3><small style="${ASK_SM}">${c && c.diff < -100 ? `ירדו ${money(c.paid)}, ורשומות אצלי רק ${money(c.reg)}. הקובץ ישלים את מה שחסר. ` : ''}פעם בחודש, אחרי החיוב, הקובץ מסדר את כל הקניות ומחליף את מה שנרשם מהודעות.</small>
+    <ol style="margin:0 0 10px;padding-inline-start:20px;font-size:14.5px;line-height:1.7"><li>נכנסים לאתר max.co.il</li><li>"פירוט עסקאות", ובוחרים ${HEB_M[+ym.slice(5) - 1]}</li><li>"ייצוא לאקסל"</li><li>חוזרים לכאן ולוחצים "העלאת הקובץ"</li></ol>
+    <div class="btns" style="flex-wrap:wrap"><button class="btn p" id="mrGo">העלאת הקובץ</button><button class="btn" id="mrT">להזכיר מחר</button><button class="btn" id="mrS">לדלג החודש</button></div></div>`;
+  return h;
+}
+function askBind(el){
+  const on = (id, f) => { const b = el.querySelector(id); if (b) b.onclick = f; }, bq = () => K.tx.find(x => x.billQ);
+  on('#bqY', () => { const t = bq(); if (t){ delete t.billQ; t.bill = 1; t.desc = 'חיוב כרטיס מקס'; t.mt = Date.now(); } save(); renderAll(); toast('סומן כחיוב מקס, לא נספר כהוצאה'); });
+  on('#bqN', () => { const t = bq(); if (t){ delete t.billQ; t.nb = 1; t.cat = 'other'; t.mt = Date.now(); } save(); renderAll(); if (t) editTx(t.id); });
+  on('#iaGo', () => { const t = instAskTx(), n = +el.querySelector('#iaN').value; if (!t) return renderAll(); t.iq = 1; setInst(t, n); save(); renderAll(); toast(n > 1 ? `נרשם: ${money(-t.amt)} בחודש, ${n} תשלומים` : 'נרשם כתשלום אחד'); });
+  on('#bckOk', () => { const c = billCheck(), a = lsGet('kis_billck'); if (c){ a[c.ym] = c.diff; lsSet('kis_billck', a); } renderAll(); });
+  el.querySelectorAll('[data-bdel]').forEach(b => b.onclick = () => { const t = K.tx.find(x => x.id === b.dataset.bdel); if (!t || !confirm(`למחוק את ${t.desc} (${money(-t.amt)})?`)) return; K.tx = K.tx.filter(x => x !== t); K.tomb[t.id] = Date.now(); save(); renderAll(); toast('הכפילות נמחקה'); });
+  on('#mrGo', () => openImport());
+  on('#mrT', () => { const n = new Date(); n.setDate(n.getDate() + 1); lsSet('kis_maxrem', Object.assign(lsGet('kis_maxrem'), {till: ymd(n)})); renderAll(); toast('אזכיר מחר'); });
+  on('#mrS', () => { lsSet('kis_maxrem', {skip: ymOf(ymd(new Date()))}); renderAll(); });
 }
 function pairHtml(){
   const p = pairNow(); if (!p){ const f = pairFuel(); return !f ? '' : `<div class="card" id="pairCard" style="border:1.5px solid #f0c27a;background:#fffaf0"><h3>אותו תדלוק?</h3>
@@ -3253,6 +3337,7 @@ async function quickImage(files){
   busy(true, 'קורא את הצילום...'); let items = null;
   try { const parts = []; for (const f of files.slice(0, 4)) parts.push(await filePart(f)); items = await Promise.race([qParseAI('', parts), new Promise(r => setTimeout(() => r(null), 50000))]); } catch(_) {}
   busy(false);
+  if (items && items.bill && items.bill.issuer !== 'cal') return billOvModal(items.bill);
   if (!items || !items.length) return toast('לא מצאתי קנייה בצילום – אפשר לכתוב אותה בכתיבה מהירה');
   qReview(items);
 }
@@ -3731,6 +3816,7 @@ async function joinSync(code){
 }
 setInterval(() => { if (!document.hidden && K.sync && K.sync.code && !$('#ov')) syncNow(); }, 45000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && K.sync && K.sync.code) setTimeout(syncNow, 800); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && homeNow && homeNow !== nowKey() && curView === 'home' && !document.getElementById('ov')) renderHome(); });
 
 /* ---------- עדכון אוטומטי ---------- */
 const verNum = v => String(v).split('.').reduce((s, x) => s * 1000 + (+x || 0), 0);
